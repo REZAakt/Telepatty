@@ -11,6 +11,7 @@ import { makeExcerpt, cycleReplyTarget, canStartReplyCycle, type MessageKind } f
 import { MAX_FILE_BYTES } from '~~/core/files'
 import { zipFiles } from '~~/core/zip'
 import { cancelRecording, stopRecording } from '~~/core/voice-recorder'
+import { DESKTOP_POINTER_QUERY } from '~~/core/focus'
 import { useAutoFocus } from '../../composables/useAutoFocus'
 import { useTypeToFocus } from '../../composables/useTypeToFocus'
 
@@ -188,6 +189,7 @@ const send = async () => {
   const messenger = getMessenger()
   if (!messenger?.outbox) return
   input.value = ''
+  pickerOpen.value = false
   const reply = replyTo.value
     ? { id: replyTo.value.id, senderPubkey: replyTo.value.direction === 'out' ? identity.pk : replyTo.value.from, excerpt: excerptOf(replyTo.value) }
     : undefined
@@ -220,6 +222,7 @@ const onComposerKeydown = (e: KeyboardEvent): void => {
   const composing = e.isComposing || (target as unknown as { composing?: boolean }).composing === true
   if (composing || e.keyCode === 229) return
   if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    if (!window.matchMedia(DESKTOP_POINTER_QUERY).matches) return
     e.preventDefault()
     void send()
     return
@@ -243,9 +246,8 @@ async function insertEmoji(emoji: string) {
   const value = input.value.slice(0, start) + emoji + input.value.slice(end)
   if (value.length > MAX_DRAFT_LENGTH) return
   input.value = value
-  pickerOpen.value = false
   await nextTick()
-  field.focus({ preventScroll: true })
+  if (window.matchMedia(DESKTOP_POINTER_QUERY).matches) field.focus({ preventScroll: true })
   field.setSelectionRange(start + emoji.length, start + emoji.length)
 }
 
@@ -288,28 +290,26 @@ const canQueueAttachment = (): boolean => {
 const fileInput = ref<HTMLInputElement | null>(null)
 const staged = ref<{ file: File; preview?: string }[]>([])
 const stageCaption = ref('')
-const stageCredit = ref('')
 const stageOpen = ref(false)
 const sendingFiles = ref(false)
 /** live transfer state per message id (drives the bubbles) */
 const transfers = ref<Record<string, { progress: number; state: 'waiting' | 'transferring' | 'failed' }>>({})
-const lightboxSrc = ref<string | null>(null)
+const lightbox = ref<{ src: string; credit?: string } | null>(null)
 /** refocus the composer after any dialog/sheet/lightbox closes (desktop only) */
-watch([contactOpen, timerOpen, stageOpen, lightboxSrc], (_next, prev) => {
+watch([contactOpen, timerOpen, stageOpen, lightbox], (_next, prev) => {
   const [pc, ptm, pst, plb] = prev
-  if ((pc && !contactOpen.value) || (ptm && !timerOpen.value) || (pst && !stageOpen.value) || (plb && !lightboxSrc.value)) focusComposer()
+  if ((pc && !contactOpen.value) || (ptm && !timerOpen.value) || (pst && !stageOpen.value) || (plb && !lightbox.value)) focusComposer()
 })
 
 function clearStaged() {
   for (const { preview } of staged.value) if (preview) URL.revokeObjectURL(preview)
   staged.value = []
   stageCaption.value = ''
-  stageCredit.value = ''
 }
 
 watch(stageOpen, (open) => { if (!open) clearStaged() })
 
-async function addFiles(files: File[], credit = ''): Promise<void> {
+async function addFiles(files: File[]): Promise<void> {
   if (!files.length || !canQueueAttachment()) return
   // hard 5 MB cap — checked on selection, BEFORE the user types any caption
   const oversized = files.filter((f) => f.size > MAX_FILE_BYTES)
@@ -334,7 +334,6 @@ async function addFiles(files: File[], credit = ''): Promise<void> {
 
   clearStaged()
   staged.value = toStage.map((f) => ({ file: f, preview: f.type.startsWith('image/') ? URL.createObjectURL(f) : undefined }))
-  stageCredit.value = credit
   stageOpen.value = true
 }
 
@@ -348,9 +347,19 @@ function removeStaged(item: (typeof staged.value)[number]) {
   if (!staged.value.length) stageOpen.value = false
 }
 
-async function stageGif(file: File, credit: string) {
+async function sendGif(file: File, credit: string) {
+  const messenger = getMessenger()
+  if (!messenger || !canQueueAttachment()) return
   pickerOpen.value = false
-  await addFiles([file], credit)
+  try {
+    const id = await messenger.sendFileMessage(chatId.value, file, {
+      name: file.name, mime: 'image/gif', gifCredit: credit,
+    })
+    if (!id) throw new Error(t('files.failed'))
+    if (!chatClosed && !transfers.value[id]) transfers.value[id] = { progress: 0, state: 'waiting' }
+  } catch (error) {
+    toast.add({ title: t(error instanceof Error && error.message === 'quota' ? 'errors.storageFull' : 'files.failed'), color: 'error' })
+  }
 }
 
 const onFilePick = (e: Event): void => {
@@ -396,7 +405,7 @@ const sendStaged = async (sendOriginal = false) => {
       const messageId = await m.sendFileMessage(chatId.value, s.file, {
         name: s.file.name || t('msg.fileLabel'),
         mime: s.file.type || 'application/octet-stream',
-        caption: staged.value.length === 1 ? [stageCaption.value.trim(), stageCredit.value].filter(Boolean).join('\n\n') : undefined,
+        caption: staged.value.length === 1 ? stageCaption.value.trim() : undefined,
         sendOriginal,
       })
       // seed the waiting state so the bubble shows honest feedback from the
@@ -781,7 +790,7 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
               @delete="chats.removeMessage(chatId, m.id)"
               @retry="retry(m)"
               @jump="jumpToReply(m.replyTo)"
-              @open-image="(src: string) => (lightboxSrc = src)"
+              @open-image="(src, credit) => (lightbox = { src, credit })"
               @download="onDownload(m)"
               @cancel-file="onCancelFile(m)"
             />
@@ -836,6 +845,7 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
               autoresize
               :rows="1"
               :maxrows="6"
+              enterkeyhint="enter"
               :maxlength="MAX_DRAFT_LENGTH"
               :dir="inputDir"
               class="min-w-0 flex-1 self-center"
@@ -869,7 +879,7 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
             class="tp-compose-panel"
             @keydown.esc.stop="pickerOpen = false; pickerButton?.focus()"
           >
-            <ChatMediaPicker @emoji="insertEmoji" @gif="stageGif" />
+            <ChatMediaPicker @emoji="insertEmoji" @gif="sendGif" />
           </div>
         </div>
         <input ref="fileInput" type="file" multiple class="hidden" @change="onFilePick">
@@ -891,7 +901,6 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
           </div>
           <p class="text-[10px] text-dimmed tp-mono">{{ t('files.maxHint') }}</p>
           <p v-if="!directConnected" class="text-xs text-muted">{{ t('files.waitingDirect') }}</p>
-          <p v-if="stageCredit" class="text-xs text-muted whitespace-pre-line" dir="auto">{{ stageCredit }}</p>
           <UTextarea v-model="stageCaption" :placeholder="t('msg.placeholder')" autoresize :rows="1" :maxrows="4" />
           <p v-if="staged.some((s) => s.file.type.startsWith('image/') && s.file.type !== 'image/gif')" class="text-[10px] text-dimmed">{{ t('files.reencodeNote') }}</p>
         </div>
@@ -911,7 +920,7 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
       </template>
     </UModal>
 
-    <Lightbox v-if="lightboxSrc" :items="[{ src: lightboxSrc }]" :index="0" @close="lightboxSrc = null" />
+    <Lightbox v-if="lightbox" :items="[lightbox]" :index="0" @close="lightbox = null" />
 
     <USlideover v-model:open="contactOpen" :title="contacts.displayName(chatId)">
       <template #body>

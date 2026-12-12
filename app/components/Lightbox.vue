@@ -42,6 +42,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 export interface LightboxImage {
   src: string
   alt?: string
+  credit?: string
 }
 
 const { t } = useI18n()
@@ -397,6 +398,8 @@ onBeforeUnmount(() => {
     >
       <UIcon name="i-lucide-chevron-right" class="text-lg rtl:rotate-180" />
     </button>
+
+    <p v-if="current?.credit" dir="auto" class="absolute inset-x-4 bottom-4 z-10 mx-auto w-fit max-w-full rounded-lg bg-black/70 px-3 py-2 text-center text-xs whitespace-pre-line break-all text-white select-text">{{ current.credit }}</p>
 
     <!-- stage: owns pointer gestures (touch-action none), drags feed back live;
          a double-click/tap resets rotation + zoom + pan -->

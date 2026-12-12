@@ -97,7 +97,7 @@ export interface ChatMessageRow {
   /** files-table row holding the blob (set once transferred) */
   fileId?: string
   /** file metadata header for file messages (no blob here, that lives in files) */
-  fileMeta?: { transferId: string; name: string; mime: string; size: number; sha256: string; chunkSize: number; thumb?: string }
+  fileMeta?: import('./protocol').FileMeta
   ts: number
   lamport: number
   state: MessageState

@@ -45,7 +45,7 @@ export async function searchGifs(query: string, signal: AbortSignal): Promise<Se
     prop: 'imageinfo',
     iiprop: 'url|mime|size|extmetadata',
     iiextmetadatafilter: 'Artist|LicenseShortName',
-    iiurlwidth: '180',
+    iiurlwidth: '120',
   }).toString()
   const response = await fetch(endpoint, { signal, credentials: 'omit', referrerPolicy: 'no-referrer' })
   if (!response.ok) throw new Error('gif-search')
@@ -63,7 +63,8 @@ export async function searchGifs(query: string, signal: AbortSignal): Promise<Se
     results.push({
       name: sanitizeFileName(page.title.replace(/^File:/i, '')),
       url: info.url,
-      preview: fromHost(info.thumburl, 'upload.wikimedia.org') ? info.thumburl : info.url,
+      preview: fromHost(info.thumburl, 'thumb.wikimedia.org') || fromHost(info.thumburl, 'upload.wikimedia.org')
+        ? info.thumburl : info.url,
       credit: `${[creator, licence, 'Wikimedia Commons'].filter(Boolean).join(' · ')}\n${info.descriptionurl}`,
     })
   }
@@ -93,4 +94,15 @@ export async function downloadGif(gif: SearchGif, signal: AbortSignal): Promise<
   const file = new File(parts, gif.name, { type: 'image/gif' })
   if (sniffImageKind(new Uint8Array(await file.slice(0, 12).arrayBuffer())) !== 'gif') throw new Error('gif-format')
   return file
+}
+
+/** Older clients appended Commons attribution to the caption. Preserve any user text. */
+export function gifDetails(body: string, credit?: string) {
+  if (credit) return { caption: body, credit }
+  const boundary = body.lastIndexOf('\n\n')
+  const suffix = body.slice(boundary < 0 ? 0 : boundary + 2)
+  if (/^(?:[^\n]+ · )?(?:CC0|Public domain|CC BY(?:-SA)? \d(?:\.\d)?) · Wikimedia Commons\nhttps:\/\/commons\.wikimedia\.org\/wiki\/File:[^\s]+$/i.test(suffix)) {
+    return { caption: boundary < 0 ? '' : body.slice(0, boundary), credit: suffix }
+  }
+  return { caption: body, credit: undefined }
 }

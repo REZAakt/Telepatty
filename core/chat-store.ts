@@ -65,6 +65,7 @@ export function messageFromEnvelope(env: Envelope, direction: 'in' | 'out', expi
           sha256: meta.sha256,
           chunkSize: meta.chunkSize,
           thumb: meta.thumb,
+          gifCredit: meta.gifCredit,
         }
       : undefined,
     ts,

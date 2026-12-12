@@ -141,6 +141,7 @@ export class FileTransferManager {
   async send(opts: {
     chatId: string
     caption?: string
+    gifCredit?: string
     blob: Blob
     name: string
     mime: string
@@ -161,6 +162,7 @@ export class FileTransferManager {
       sha256: opts.sha256,
       chunkSize: DEFAULT_CHUNK_SIZE,
       thumb: opts.thumb,
+      gifCredit: opts.gifCredit,
     }
     const kind: MessageKind = opts.mime.startsWith('image/') ? 'image' : opts.mime.startsWith('video/') ? 'video' : 'file'
     const enqueued = await opts.enqueue({

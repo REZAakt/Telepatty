@@ -94,6 +94,16 @@ describe('v1.1 file metadata on the wire', () => {
     }
   })
 
+  it('keeps bounded attribution separate from the body for GIF files only', () => {
+    const parse = (mime: string, gifCredit: string) => {
+      const result = parseEnvelope(baseEnv({ file: { ...goodFile, mime, gifCredit } }))
+      return result.ok ? result.env.file?.gifCredit : undefined
+    }
+    expect(parse('image/gif', 'Artist')).toBe('Artist')
+    expect(parse('image/gif', 'a'.repeat(2049))).toBeUndefined()
+    expect(parse('image/png', 'Artist')).toBeUndefined()
+  })
+
   it('caps inline thumbnails at ~16 KB and only image data URLs', () => {
     const big = 'data:image/webp;base64,' + 'A'.repeat(20_000)
     const res = parseEnvelope(baseEnv({ file: { ...goodFile, thumb: big } }))

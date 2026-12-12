@@ -300,7 +300,7 @@ export class Messenger {
   async sendFileMessage(
     chatId: string,
     file: File | Blob,
-    opts: { name: string; mime: string; caption?: string; sendOriginal?: boolean; reply?: ReplyRef } = { name: 'file', mime: 'application/octet-stream' },
+    opts: { name: string; mime: string; caption?: string; gifCredit?: string; sendOriginal?: boolean; reply?: ReplyRef } = { name: 'file', mime: 'application/octet-stream' },
   ): Promise<string | null> {
     const id = useIdentityStore()
     const contacts = useContactsStore()
@@ -325,6 +325,7 @@ export class Messenger {
     const res = await this.files.send({
       chatId,
       caption: opts.caption,
+      gifCredit: opts.gifCredit,
       blob,
       name: opts.name,
       mime: resize ? 'image/webp' : opts.mime,

@@ -3,6 +3,7 @@ import type { ChatMessageRow } from '~~/core/db'
 import { BUBBLE_LAYOUT_DIR, bubbleSideClasses } from '~~/core/rtl'
 import { SwipeTracker, vibrateReply } from '~~/core/swipe-reply'
 import { formatBytes } from '~~/core/files'
+import { gifDetails } from '../services/gifs'
 import { useFileUrl } from '../composables/useFileUrl'
 
 const props = defineProps<{
@@ -18,7 +19,7 @@ const emit = defineEmits<{
   (e: 'delete'): void
   (e: 'retry'): void
   (e: 'jump'): void
-  (e: 'open-image', src: string): void
+  (e: 'open-image', src: string, credit?: string): void
   (e: 'download'): void
   (e: 'cancel-file'): void
 }>()
@@ -33,6 +34,9 @@ const side = computed(() => bubbleSideClasses(mine.value))
 
 const kind = computed(() => props.msg.kind ?? 'text')
 const fileMeta = computed(() => props.msg.fileMeta)
+const isGif = computed(() => fileMeta.value?.mime === 'image/gif')
+const gif = computed(() => isGif.value ? gifDetails(props.msg.body, fileMeta.value?.gifCredit) : null)
+const caption = computed(() => gif.value?.caption ?? props.msg.body)
 /** object URL + mime/size/name + the content-sniff verdict (ONE Dexie read) */
 const file = useFileUrl(() => props.msg.fileId)
 /** an "image" is only rendered as one after a content-sniff of the stored bytes */
@@ -146,8 +150,9 @@ const replyIconSide = computed(() => (mine.value ? 'pe-3 order-first' : 'ps-3'))
         aria-hidden="true"
       />
       <div
-        class="max-w-full px-3 py-1.5 relative tp-bubble rounded-(--ui-radius)"
+        class="max-w-full px-3 py-1.5 min-w-0 relative tp-bubble rounded-(--ui-radius)"
         :class="[
+          isGif && !caption ? 'p-1!' : '',
           settings.appearance.bubbleStyle === 'classic' ? 'tp-panel' : '',
           mine ? 'tp-bubble-mine border-(--tp-accent)/40 rounded-se-sm' : 'tp-bubble-theirs rounded-ss-sm',
           swipeState.active ? '' : 'transition-transform duration-150',
@@ -159,7 +164,7 @@ const replyIconSide = computed(() => (mine.value ? 'pe-3 order-first' : 'ps-3'))
         @pointerup="onPointerUp"
         @pointercancel="onPointerCancel"
       >
-        <p v-if="!mine && name" class="tp-mono text-[10px] text-(--tp-accent) mb-0.5">{{ name }}</p>
+        <p v-if="!mine && name && !isGif" class="tp-mono text-[10px] text-(--tp-accent) mb-0.5">{{ name }}</p>
 
         <!-- quoted block: tap to scroll to the original -->
         <button
@@ -178,9 +183,9 @@ const replyIconSide = computed(() => (mine.value ? 'pe-3 order-first' : 'ps-3'))
           v-if="isRenderableImage"
           :src="file.url.value ?? undefined"
           :alt="fileMeta?.name ?? t('msg.photo')"
-          class="rounded-md max-h-64 w-auto cursor-zoom-in"
+          class="rounded-md max-w-full max-h-64 w-auto cursor-zoom-in"
           loading="lazy"
-          @click.stop="file.url.value && emit('open-image', file.url.value)"
+          @click.stop="file.url.value && emit('open-image', file.url.value, gif?.credit)"
         >
         <!-- VIDEO: controls, never autoplay with sound -->
         <video
@@ -215,13 +220,13 @@ const replyIconSide = computed(() => (mine.value ? 'pe-3 order-first' : 'ps-3'))
         >
           <UIcon :name="fileIcon" class="size-4 shrink-0 text-(--tp-accent)" aria-hidden="true" />
           <span class="flex flex-col min-w-0">
-            <span class="truncate text-(--tp-font-size)" dir="auto">{{ file.name.value || fileMeta?.name || attachmentKindLabel }}</span>
+            <span class="truncate text-(--tp-font-size)" dir="auto">{{ isGif ? t('picker.gif') : file.name.value || fileMeta?.name || attachmentKindLabel }}</span>
             <span class="tp-mono text-[10px] text-dimmed">{{ formatBytes(file.size.value || fileMeta?.size) }}</span>
           </span>
         </a>
 
         <!-- transfer progress / waiting / failed state for file messages -->
-        <div v-if="kind !== 'text'" class="mt-1 flex flex-col gap-1">
+        <div v-if="kind !== 'text' && (transfer || !file.url.value)" class="mt-1 flex flex-col gap-1">
           <div v-if="transfer && transfer.state === 'transferring'" class="h-1 rounded-full bg-(--tp-border) overflow-hidden">
             <div class="h-full bg-(--tp-accent) transition-all" :style="{ width: `${Math.round(transfer.progress * 100)}%` }" />
           </div>
@@ -256,7 +261,7 @@ const replyIconSide = computed(() => (mine.value ? 'pe-3 order-first' : 'ps-3'))
         </div>
 
         <p v-if="msg.body && kind === 'text'" class="whitespace-pre-wrap break-words text-(--tp-font-size)">{{ msg.body }}</p>
-        <p v-else-if="msg.body" class="whitespace-pre-wrap break-words text-(--tp-font-size) mt-1">{{ msg.body }}</p>
+        <p v-else-if="caption" class="whitespace-pre-wrap break-words text-(--tp-font-size) mt-1">{{ caption }}</p>
         <div class="flex items-center gap-1 justify-end mt-0.5">
           <span v-if="msg.expireAt" class="tp-mono text-[10px] text-dimmed" :title="t('msg.expireApplied')">
             <UIcon name="i-lucide-timer" class="size-3" />

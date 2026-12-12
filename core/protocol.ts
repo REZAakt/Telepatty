@@ -45,6 +45,7 @@ export interface FileMeta {
   chunkSize: number
   /** optional tiny preview (data URL, <= ~10 KB) for images */
   thumb?: string
+  gifCredit?: string
 }
 
 /** Payload of `file_ack` / `file_cancel` envelopes. */
@@ -226,6 +227,7 @@ function sanitizeFileMeta(raw: unknown): FileMeta | undefined {
   if (!name || !/^[0-9a-f]{64}$/.test(sha) || chunkSize <= 0 || chunkSize > 1024 * 1024) return undefined
   const meta: FileMeta = { transferId, name: sanitizeFileName(name), mime, size, sha256: sha, chunkSize }
   if (str(f.thumb) && f.thumb.startsWith('data:image/') && f.thumb.length <= 16 * 1024) meta.thumb = f.thumb
+  if (mime === 'image/gif' && str(f.gifCredit) && f.gifCredit.length <= 2048) meta.gifCredit = f.gifCredit
   return meta
 }
 
