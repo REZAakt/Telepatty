@@ -477,7 +477,7 @@ export class Messenger {
         const muted = !!friend?.mutedUntil && friend.mutedUntil > Date.now()
         const opts: WriteOpts = {
           countUnread: true,
-          openChatId: chats.openChatId,
+          openChatId: chats.readingChatId(),
           muted,
         }
         await putMessage(db, msg, opts)
@@ -570,9 +570,10 @@ export class Messenger {
   /** Drain unread for a chat and reply with one read receipt per flipped message. */
   async sendReadReceipts(chatId: string): Promise<void> {
     const id = useIdentityStore()
-    if (!id.skBytes || !useSettingsStore().readReceipts) return
+    if (!id.skBytes) return
     const db = getDb()
     const ids = await markChatRead(db, chatId)
+    if (!useSettingsStore().readReceipts) return
     for (const refId of ids) {
       void this.sendRaw(receiptEnvelope({ from: id.pk, to: chatId, refId, read: true }, this.clock, this.lamport))
     }

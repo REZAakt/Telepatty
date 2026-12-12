@@ -1,3 +1,4 @@
+import { isAppForeground, useNotifications } from '../composables/useNotifications'
 import { emitBus } from '~~/core/bus'
 import { defineStore } from 'pinia'
 import { setUiStoreRef } from '../services/messenger'
@@ -20,16 +21,15 @@ function tSafe(key: string, params?: Record<string, unknown>): string {
 }
 
 async function announce(title: string, body: string, to: string): Promise<void> {
-  if (!document.hidden) {
+  if (isAppForeground()) {
     emitBus('notice', { title, body, to })
     return
   }
-  const { useNotifications } = await import('../composables/useNotifications')
-  await useNotifications().show({ title, body, to })
+  const shown = await useNotifications().show({ title, body, to })
+  if (!shown && !document.hidden) emitBus('notice', { title, body, to })
 }
 
 async function setBadge(n: number): Promise<void> {
-  const { useNotifications } = await import('../composables/useNotifications')
   await useNotifications().setBadge(n)
 }
 
@@ -98,7 +98,7 @@ export const useUiStore = defineStore('ui', {
       // user opt-out: no message notifications at all (Settings → Permissions)
       if (!settings.notifMessages) return
       // the chat the user is currently reading never notifies
-      if (chats.openChatId === env.from) return
+      if (chats.readingChatId() === env.from || (contacts.friend(env.from)?.mutedUntil ?? 0) > Date.now()) return
       const name = contacts.displayName(env.from)
       // honest preview: file metadata instead of nothing, hidden content stays hidden
       const rawBody = env.file ? `${env.file.name}` : env.body ?? ''
@@ -117,7 +117,7 @@ export const useUiStore = defineStore('ui', {
       ])
     },
     async onFriendAccepted(env: Envelope): Promise<void> {
-      if (useChatsStore().openChatId === env.from) return
+      if (useChatsStore().readingChatId() === env.from) return
       const name = env.name || short(env.from)
       await Promise.all([
         announce('Telepatty', tSafe('notifications.friendAccepted', { name }), `/chat/${env.from}`),

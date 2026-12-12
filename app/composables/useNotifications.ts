@@ -5,6 +5,13 @@ export interface ShowOpts {
   to: string
 }
 
+export function isAppForeground(): boolean {
+  return !document.hidden && document.visibilityState === 'visible' && document.hasFocus()
+}
+
+const incomingTag = 'telepatty-incoming'
+let fallback: Notification | undefined
+
 export const useNotifications = () => {
   const supported = import.meta.client && 'Notification' in window
 
@@ -32,28 +39,58 @@ export const useNotifications = () => {
   }
 
   /** Show through the service worker when possible (click → focus chat). */
-  const show = async (opts: ShowOpts): Promise<void> => {
-    if (!supported || Notification.permission !== 'granted') return
+  const show = async (opts: ShowOpts): Promise<boolean> => {
+    if (!supported || Notification.permission !== 'granted') return false
     const reg = await registration()
-    const payload = { body: opts.body, icon: '/icons/icon-192.png', tag: 'telepatty-incoming', data: { to: opts.to } }
-    if (reg) {
-      await reg.showNotification(opts.title, payload)
-    } else {
-      const router = useRouter()
+    const tag = opts.to === '/settings/permissions' ? 'telepatty-test' : incomingTag
+    const payload = {
+      body: opts.body, icon: '/icons/icon-192.png', tag, renotify: true, data: { to: opts.to },
+    }
+    if (reg?.active) {
+      try {
+        await reg.showNotification(opts.title, payload)
+        return true
+      } catch {
+        // Desktop browsers may still support a page notification.
+      }
+    }
+    try {
       const n = new Notification(opts.title, payload)
+      if (tag === incomingTag) fallback = n
       n.onclick = () => {
         window.focus()
         n.close()
-        void router.push(opts.to)
+        void navigateTo(opts.to)
       }
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  const dismissChat = async (chatId: string): Promise<void> => {
+    const to = `/chat/${chatId}`
+    if (fallback?.data?.to === to) {
+      fallback.close()
+      fallback = undefined
+    }
+    if (!supported || Notification.permission !== 'granted') return
+    try {
+      const reg = await registration()
+      const shown = await reg?.getNotifications({ tag: incomingTag })
+      for (const n of shown ?? []) {
+        if (n.data?.to === to) n.close()
+      }
+    } catch {
+      // Notification enumeration is optional.
     }
   }
 
   const setBadge = async (count: number): Promise<void> => {
     const nav = navigator as Navigator & { setAppBadge?: (n?: number) => void; clearAppBadge?: () => void }
     try {
-      if (count > 0) nav.setAppBadge?.(count)
-      else nav.clearAppBadge?.()
+      if (count > 0) await nav.setAppBadge?.(count)
+      else await nav.clearAppBadge?.()
     } catch {
       /* unsupported */
     }
@@ -69,5 +106,5 @@ export const useNotifications = () => {
     })
   }
 
-  return { supported, state, request, show, setBadge, navigateFromNotification, registration }
+  return { supported, state, request, show, dismissChat, setBadge, navigateFromNotification, registration }
 }

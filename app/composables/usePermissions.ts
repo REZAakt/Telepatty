@@ -1,3 +1,4 @@
+import { useNotifications } from './useNotifications'
 import { computed, readonly, ref } from 'vue'
 
 /**
@@ -99,7 +100,7 @@ export const usePermissions = () => {
 
   const watchAll = async (): Promise<() => void> => {
     const unsubs: (() => void)[] = []
-    for (const name of ['camera', 'clipboard-write', 'persistent-storage'] as const) {
+    for (const name of ['notifications', 'camera', 'clipboard-write', 'persistent-storage'] as const) {
       const st = await queryOne(name)
       if (st) {
         const onChange = () => void refresh()
@@ -113,7 +114,6 @@ export const usePermissions = () => {
   }
 
   const requestNotifications = async (): Promise<PermState> => {
-    const { useNotifications } = await import('./useNotifications')
     const res = await useNotifications().request()
     await refresh()
     return res === 'unsupported' ? 'unsupported' : (res as PermState)

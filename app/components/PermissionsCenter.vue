@@ -8,6 +8,27 @@ const { t } = useI18n()
 const toast = useToast()
 const perms = usePermissions()
 
+const settings = useSettingsStore()
+const notifications = useNotifications()
+const { isIOS, isAndroid, standalone } = useInstall()
+const needsInstall = computed(() => isIOS.value && !standalone.value)
+const deniedHint = computed(() => t(isIOS.value ? 'permissions.deniedHowIos'
+  : isAndroid.value ? 'permissions.deniedHowAndroid' : 'permissions.deniedHow'))
+const testing = ref(false)
+const testResult = ref('')
+async function testNotification() {
+  testing.value = true
+  try {
+    const sent = await notifications.show({
+      title: 'Telepatty', body: t('permissions.testBody'), to: '/settings/permissions',
+    })
+    testResult.value = sent ? 'permissions.testSent' : 'permissions.testFailed'
+    if (!sent) await perms.refresh()
+  } finally {
+    testing.value = false
+  }
+}
+
 const notifDenied = computed(() => perms.states.value.notifications === 'denied')
 const cameraDenied = computed(() => perms.states.value.camera === 'denied')
 const storageState = computed(() => perms.states.value['persistent-storage'])
@@ -71,24 +92,50 @@ const rows = computed(() => [
   },
 ])
 
+let watching: Promise<() => void> | undefined
 onMounted(() => {
-  void perms.refresh().then(() => perms.watchAll())
+  checkAgain()
+  watching = perms.watchAll()
+  window.addEventListener('focus', checkAgain)
+  document.addEventListener('visibilitychange', checkAgain)
+})
+onUnmounted(() => {
+  void watching?.then(stop => stop())
+  window.removeEventListener('focus', checkAgain)
+  document.removeEventListener('visibilitychange', checkAgain)
 })
 </script>
 
 <template>
   <div class="flex flex-col gap-2">
-    <div v-for="row in rows" :key="row.name" class="tp-panel p-3 flex items-center gap-3">
-      <UIcon :name="row.icon" class="text-xl shrink-0" />
-      <div class="flex-1 min-w-0">
-        <p class="text-sm font-medium">{{ t(row.labelKey) }}</p>
-        <p class="text-xs text-dimmed">{{ row.why }}</p>
+    <template v-for="row in rows" :key="row.name">
+      <div class="tp-panel p-3 flex items-center gap-3">
+        <UIcon :name="row.icon" class="text-xl shrink-0" />
+        <div class="flex-1 min-w-0">
+          <p class="text-sm font-medium">{{ t(row.labelKey) }}</p>
+          <p class="text-xs text-dimmed">{{ row.why }}</p>
+        </div>
+        <UBadge :color="stateColor(perms.states.value[row.name])" size="sm" variant="subtle">
+          {{ stateLabel(perms.states.value[row.name]) }}
+        </UBadge>
+        <UButton v-if="!(row.name === 'notifications' && needsInstall) && row.supported && perms.canRequest(row.name)" size="sm" color="primary" variant="soft" :label="t('permissions.request')" @click="row.action" />
       </div>
-      <UBadge :color="stateColor(perms.states.value[row.name])" size="sm" variant="subtle">
-        {{ stateLabel(perms.states.value[row.name]) }}
-      </UBadge>
-      <UButton v-if="row.supported && perms.canRequest(row.name)" size="sm" color="primary" variant="soft" :label="t('permissions.request')" @click="row.action" />
-    </div>
+      <template v-if="row.name === 'notifications'">
+        <UAlert v-if="needsInstall" color="neutral" variant="soft" :description="t('permissions.iosNotInstalled')" />
+        <UAlert v-else-if="notifDenied" color="error" variant="soft" icon="i-lucide-shield-x" :title="t('permissions.deniedTitle')" :description="deniedHint">
+          <template #actions>
+            <UButton size="sm" variant="soft" :label="t('common.check')" @click="checkAgain" />
+          </template>
+        </UAlert>
+        <div v-else-if="perms.states.value.notifications === 'granted'" class="px-3 pb-2 space-y-2">
+          <p v-if="!settings.notifMessages" class="text-sm">{{ t('permissions.messagesOff') }}</p>
+          <template v-else>
+            <UButton size="sm" variant="soft" icon="i-lucide-bell-ring" :loading="testing" :label="t('permissions.testNotification')" @click="testNotification" />
+            <p v-if="testResult" role="status" class="text-xs">{{ t(testResult) }}</p>
+          </template>
+        </div>
+      </template>
+    </template>
 
     <!-- storage usage (navigator.storage.estimate) -->
     <div v-if="usageText" class="tp-panel p-3 flex items-center gap-3">
@@ -98,20 +145,6 @@ onMounted(() => {
         <p class="text-[10px] text-dimmed">{{ t('permissions.storageWhy') }}</p>
       </div>
     </div>
-
-    <!-- denied guidance: browsers cannot re-prompt from JS -->
-    <UAlert v-if="notifDenied" color="error" variant="soft" icon="i-lucide-shield-x" :title="t('permissions.deniedTitle')">
-      <template #description>
-        <div class="flex flex-col gap-1 text-xs">
-          <p>{{ t('permissions.deniedHow') }}</p>
-          <p>{{ t('permissions.deniedHowAndroid') }}</p>
-          <p>{{ t('permissions.deniedHowIos') }}</p>
-        </div>
-      </template>
-      <template #actions>
-        <UButton size="sm" variant="soft" :label="t('common.check')" @click="checkAgain" />
-      </template>
-    </UAlert>
 
     <UAlert v-if="cameraDenied" color="error" variant="soft" icon="i-lucide-shield-x" :title="t('permissions.camera')">
       <template #description>

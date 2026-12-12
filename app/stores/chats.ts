@@ -1,3 +1,4 @@
+import { isAppForeground } from '../composables/useNotifications'
 import { defineStore } from 'pinia'
 import { liveQuery, type Subscription } from 'dexie'
 import type { ConversationRow } from '~~/core/db'
@@ -47,7 +48,7 @@ export const useChatsStore = defineStore('chats', {
     /** live rows straight from the conversations table */
     rows: [] as ConversationRow[],
     loaded: false,
-    /** chat currently open — incoming messages there are not counted as unread */
+    /** Mounted chat route. It can remain open while the app is in the background. */
     openChatId: '' as string,
     /** typing indicator expiry per chat (ephemeral, never persisted) */
     typing: {} as Record<string, number>,
@@ -167,12 +168,18 @@ export const useChatsStore = defineStore('chats', {
       else this.rows = this.rows.map((r) => (r.id === row.id ? row : r)).sort(compareConversations)
     },
 
+    // Read focus at the time of each event. Document visibility is not reactive.
+    readingChatId(): string {
+      return isAppForeground() ? this.openChatId : ''
+    },
+
     /**
      * Chat opened: drain the unread counter, flip incoming messages to `read` and
      * send the receipts. The DB part is one transaction (core/chat-store), the state
      * patch reaches this store through the bus in the same tick.
      */
     async markRead(chatId: string): Promise<void> {
+      if (this.readingChatId() !== chatId) return
       // the messenger owns the whole flow: one transaction drains the counter and
       // flips incoming rows to `read`, then it sends a receipt per flipped id
       const messenger = getMessenger()

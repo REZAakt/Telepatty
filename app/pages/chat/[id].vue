@@ -83,8 +83,13 @@ const scrollToBottom = (smooth = false): void => {
 const { focusNow: focusComposer, resolveElement: resolveComposer } = useAutoFocus(() => composerEl.value)
 useTypeToFocus(() => composerEl.value)
 
-function refocusIfVisible(): void {
-  if (document.visibilityState === 'visible') focusComposer()
+const notifications = useNotifications()
+async function refocusIfVisible(): Promise<void> {
+  if (chats.readingChatId() !== chatId.value || !identity.ready || chatClosed) return
+  focusComposer()
+  void notifications.dismissChat(chatId.value)
+  await chats.markRead(chatId.value)
+  void ui.updateBadge()
 }
 
 const messageMap = computed(() => new Map(messages.value.map((m) => [m.id, m])))
@@ -135,9 +140,7 @@ async function loadInitial(): Promise<void> {
   await nextTick()
   if (chatClosed) return
   scrollToBottom()
-  focusComposer()
-  await chats.markRead(chatId.value)
-  void ui.updateBadge()
+  await refocusIfVisible()
 }
 
 async function loadOlder(): Promise<void> {

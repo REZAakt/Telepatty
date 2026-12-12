@@ -1,7 +1,7 @@
 // Loaded by Workbox. Only the tab holding the account lock listens for this message.
 self.addEventListener('notificationclick', (event) => {
   const { to } = event.notification.data || {}
-  if (!/^\/(chat\/[a-f0-9]{64}|friends\?tab=requests)$/.test(to)) return
+  if (!/^\/(chat\/[a-f0-9]{64}|friends\?tab=requests|settings\/permissions)$/.test(to)) return
   event.notification.close()
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })

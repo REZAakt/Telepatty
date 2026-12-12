@@ -609,7 +609,6 @@ usePageTitle(sectionTitle)
 
     <!-- PERMISSIONS -->
     <div v-else-if="section === 'permissions'" class="flex flex-col gap-3">
-      <PermissionsCenter />
       <div class="tp-panel overflow-hidden">
         <USwitch
           :model-value="settings.notifMessages"
@@ -619,7 +618,8 @@ usePageTitle(sectionTitle)
         />
         <USwitch :model-value="settings.notifHideContent" :label="t('permissions.hideContent')" class="px-3 py-2.5 justify-between border-t border-(--tp-border)" @update:model-value="settings.update({ notifHideContent: $event })" />
       </div>
-      <UAlert color="neutral" variant="soft" icon="i-lucide-bell-off" :description="t('permissions.noPush')" />
+      <UAlert color="neutral" variant="soft" icon="i-lucide-info" :description="t('permissions.noPush')" />
+      <PermissionsCenter />
     </div>
 
     <!-- INSTALL -->
