@@ -1,3 +1,4 @@
+import { notifyPush, seenPush } from './push'
 import type { Envelope } from '~~/core/protocol'
 import { PROTOCOL_VERSION } from '~~/core/protocol'
 
@@ -127,7 +128,7 @@ export class Messenger {
         return await this.nostr?.sendTo({ ...env, relays: settings.relays.slice(0, 3) }, relays) ?? { ok: false }
       },
       // the peer's data channel is real time by definition: always live
-      onEnvelope: (env) => void this.handleEnvelope(env, { live: true }),
+      onEnvelope: (env) => void this.handleEnvelope(env, { live: true, direct: true }),
       // file-transfer plumbing — the manager registers itself right below
       onRaw: (pk, raw) => this.fileFrameCbs.forEach((cb) => cb(pk, raw)),
       onPeerChannel: (pk, open) => this.fileChannelCbs.forEach((cb) => cb(pk, open)),
@@ -160,7 +161,9 @@ export class Messenger {
       clock: this.clock,
       send: async (msg) => {
         const env = toEnvelope(msg)
+        const direct = self.webrtc?.connected(env.to)
         const res = await self.router.send(env)
+        if (res.ok && !direct) void notifyPush(env, sk)
         return res.ok
       },
       onStateChange: () => {},
@@ -481,6 +484,7 @@ export class Messenger {
           muted,
         }
         await putMessage(db, msg, opts)
+        if (!meta.direct && (meta.live || Math.abs(Date.now() - env.ts) < 120000)) void seenPush(env)
         void this.sendRaw(receiptEnvelope({ from: id.pk, to: env.from, refId: env.id, read: false }, this.clock, this.lamport))
         if (env.file) void this.files?.onIncomingFileMessage(env)
         useUiStoreSafe().notifyIncoming(env, meta.live)

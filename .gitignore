@@ -31,3 +31,7 @@ tmp_*
 .env
 .env.*
 !.env.example
+
+# Local Web Push secrets and Worker state
+.dev.vars*
+.wrangler/

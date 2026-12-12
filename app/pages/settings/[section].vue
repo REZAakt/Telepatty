@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pushConfigured } from '../../services/push'
 import { THEME_PRESETS, ACCENT_OPTIONS } from '~~/core/theme'
 import { exportBackup, parseBackup, importBackup } from '~~/core/backup'
 import { nsecEncode, hexToBytes } from '~~/core/crypto'
@@ -618,7 +619,7 @@ usePageTitle(sectionTitle)
         />
         <USwitch :model-value="settings.notifHideContent" :label="t('permissions.hideContent')" class="px-3 py-2.5 justify-between border-t border-(--tp-border)" @update:model-value="settings.update({ notifHideContent: $event })" />
       </div>
-      <UAlert color="neutral" variant="soft" icon="i-lucide-info" :description="t('permissions.noPush')" />
+      <UAlert color="neutral" variant="soft" icon="i-lucide-info" :description="t(pushConfigured ? 'permissions.pushHint' : 'permissions.noPush')" />
       <PermissionsCenter />
     </div>
 

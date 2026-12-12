@@ -35,6 +35,15 @@ import {
   type SitemapArticle,
 } from "./core/Magazine/sitemap";
 
+const pushURL = (process.env.TELEPATTY_PUSH_URL || "").replace(/\/$/, "")
+const pushKey = process.env.TELEPATTY_PUSH_KEY || ""
+if (pushURL || pushKey) {
+  const url = new URL(pushURL)
+  if (pushURL !== url.origin || (url.protocol !== "https:" && !/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(pushURL)) || !/^B[\w-]{86}$/.test(pushKey)) {
+    throw new Error("Invalid Web Push origin or application server key")
+  }
+}
+
 const baseURL = process.env.TELEPATTY_BASE_URL || "/";
 /** Build-time flag: in `nuxt dev` the PWA SW/manifest are disabled, so the
  *  manifest <link> is omitted to avoid browser "Manifest: Syntax error" noise
@@ -321,7 +330,7 @@ export default defineNuxtConfig({
             "img-src 'self' data: blob: https://upload.wikimedia.org https://thumb.wikimedia.org",
             "media-src 'self' blob:",
             "font-src 'self' data:",
-            "connect-src 'self' wss: ws: blob: https://commons.wikimedia.org https://upload.wikimedia.org",
+            "connect-src 'self' wss: ws: blob: https://commons.wikimedia.org https://upload.wikimedia.org" + (pushURL ? " " + pushURL : ""),
             "worker-src 'self' blob:",
             "object-src 'none'",
             "base-uri 'self'",
@@ -348,7 +357,7 @@ export default defineNuxtConfig({
     },
   },
   runtimeConfig: {
-    public: { appVersion },
+    public: { appVersion, pushURL, pushKey },
   },
   vite: {
     define: { __APP_VERSION__: JSON.stringify(appVersion) },

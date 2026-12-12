@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "telepatty-push",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-03-01",
+  "workers_dev": true,
+  "vars": { "APP_ORIGIN": "https://telepatty.ir" },
+  "durable_objects": { "bindings": [{ "name": "PUSH", "class_name": "PushQueue" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PushQueue"] }],
+  "ratelimits": [
+    { "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } }
+  ]
+}

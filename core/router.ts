@@ -26,6 +26,7 @@ export type TransportStatus = 'disconnected' | 'connecting' | 'connected'
  */
 export interface ReceiveMeta {
   live: boolean
+  direct?: boolean
 }
 
 export type ReceiveHandler = (envelope: Envelope, meta: ReceiveMeta) => void

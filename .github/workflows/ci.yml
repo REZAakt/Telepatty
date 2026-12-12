@@ -31,6 +31,12 @@ jobs:
       - name: Test
         run: pnpm run test
 
+      - name: Test Web Push
+        working-directory: push
+        run: |
+          npm ci --ignore-scripts --omit=dev
+          npm test
+
       - name: Typecheck
         run: pnpm run typecheck
 

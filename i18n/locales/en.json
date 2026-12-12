@@ -250,6 +250,18 @@
     "deniedHow": "Select the icon next to the site address, open Site settings and allow notifications.",
     "deniedHowAndroid": "Open this site’s settings in your browser and allow notifications. Check that your phone also allows notifications from the browser.",
     "deniedHowIos": "Open Settings → Notifications → Telepatty and turn on Allow Notifications.",
+    "pushTitle": "Notifications when Telepatty is closed",
+    "pushEnable": "Enable on this device",
+    "pushDisable": "Turn off",
+    "pushQueued": "Test notification queued. Allow a few seconds for delivery.",
+    "pushHint": "To get alerts when Telepatty is closed, allow notifications and enable them on this device below.",
+    "pushState": {
+      "off": "The push service stores a device subscription and opaque chat IDs. It receives no contact names or message text.",
+      "busy": "Syncing notifications…",
+      "active": "Enabled on this device. Lock screen alerts only say “You have a new message.”",
+      "failed": "Couldn’t sync. Check your connection and notification permission, then retry.",
+      "unsupported": "This browser doesn’t support notifications when the app is closed."
+    },
     "noPush": "Keep Telepatty running in the background for notifications. If you close it or your device pauses it, new messages will appear when you reopen the app.",
     "iosNotInstalled": "Use Share → Add to Home Screen, then open Telepatty from your Home Screen to enable notifications.",
     "hideContent": "Hide message content in notifications",

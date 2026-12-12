@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { disablePush, enablePush, pushConfigured, pushEnabled, pushStatus, testPush } from '../services/push'
 /**
  * Permissions Center rows: live state, explanation, gesture-gated action.
  * Every row shows the REAL state (see usePermissions) and — for storage — the
@@ -19,6 +20,10 @@ const testResult = ref('')
 async function testNotification() {
   testing.value = true
   try {
+    if (pushStatus.value === 'active') {
+      testResult.value = await testPush() ? 'permissions.pushQueued' : 'permissions.testFailed'
+      return
+    }
     const sent = await notifications.show({
       title: 'Telepatty', body: t('permissions.testBody'), to: '/settings/permissions',
     })
@@ -130,7 +135,15 @@ onUnmounted(() => {
         <div v-else-if="perms.states.value.notifications === 'granted'" class="px-3 pb-2 space-y-2">
           <p v-if="!settings.notifMessages" class="text-sm">{{ t('permissions.messagesOff') }}</p>
           <template v-else>
-            <UButton size="sm" variant="soft" icon="i-lucide-bell-ring" :loading="testing" :label="t('permissions.testNotification')" @click="testNotification" />
+            <div v-if="pushConfigured" class="space-y-2">
+              <p class="text-sm font-medium">{{ t('permissions.pushTitle') }}</p>
+              <p class="text-xs text-muted" role="status">{{ t('permissions.pushState.' + pushStatus) }}</p>
+              <div v-if="pushStatus !== 'unsupported'" class="flex flex-wrap gap-2">
+                <UButton v-if="pushStatus !== 'active'" size="sm" icon="i-lucide-bell-plus" :loading="pushStatus === 'busy'" :label="t('permissions.pushEnable')" @click="enablePush()" />
+                <UButton v-if="pushEnabled" size="sm" variant="ghost" color="neutral" :disabled="pushStatus === 'busy'" :label="t('permissions.pushDisable')" @click="disablePush()" />
+              </div>
+            </div>
+            <UButton size="sm" variant="soft" icon="i-lucide-bell-ring" :disabled="pushStatus === 'busy'" :loading="testing" :label="t('permissions.testNotification')" @click="testNotification" />
             <p v-if="testResult" role="status" class="text-xs">{{ t(testResult) }}</p>
           </template>
         </div>

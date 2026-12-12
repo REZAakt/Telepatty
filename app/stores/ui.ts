@@ -53,6 +53,7 @@ export const useUiStore = defineStore('ui', {
     badge: 0,
     /** hash invite captured at startup (#/add?...) */
     pendingInvite: null as string | null,
+    pendingChat: '',
   }),
   actions: {
     bindMessenger(): void {

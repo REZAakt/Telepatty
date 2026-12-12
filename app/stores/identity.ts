@@ -145,6 +145,8 @@ export const useIdentityStore = defineStore('identity', {
     },
 
     async wipe(): Promise<void> {
+      const { disablePush } = await import('../services/push')
+      await disablePush()
       const db = getDb()
       await db.delete()
       this.$reset()

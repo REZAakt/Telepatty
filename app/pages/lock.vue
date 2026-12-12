@@ -22,7 +22,8 @@ const unlock = async () => {
     const ok = await identity.unlock(pass.value)
     if (ok) {
       useTheme().apply()
-      await router.replace(ui.pendingInvite ? '/add' : '/')
+      await router.replace(ui.pendingInvite ? '/add' : ui.pendingChat || '/')
+      ui.pendingChat = ''
     } else {
       wrong.value = true
     }

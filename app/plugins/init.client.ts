@@ -1,3 +1,4 @@
+import { configurePush, refreshPush } from '../services/push'
 import { acquireTabLock } from '~~/core/tab-lock'
 import { activateLocale } from '../composables/useAppLocale'
 import { createMessenger, getMessenger } from '../services/messenger'
@@ -56,6 +57,7 @@ export default defineNuxtPlugin(async () => {
       await router.replace('/onboarding')
     }
   } else if (identity.locked) {
+    if (/^\/chat\/[a-f0-9]{64}$/.test(path)) ui.pendingChat = path
     if (!path.startsWith('/lock')) await router.replace('/lock')
   } else if (path.startsWith('/onboarding') || path.startsWith('/lock')) {
     await router.replace('/')
@@ -72,7 +74,10 @@ export default defineNuxtPlugin(async () => {
    */
   router.beforeEach((to) => {
     if (!identity.exists) return to.path.startsWith('/onboarding') ? true : '/onboarding'
-    if (identity.locked) return to.path.startsWith('/lock') ? true : '/lock'
+    if (identity.locked) {
+      if (/^\/chat\/[a-f0-9]{64}$/.test(to.path)) ui.pendingChat = to.path
+      return to.path.startsWith('/lock') ? true : '/lock'
+    }
     // unlocked: onboarding and lock are dead ends
     if (to.path.startsWith('/onboarding') || to.path.startsWith('/lock')) return '/'
     return true
@@ -91,7 +96,13 @@ export default defineNuxtPlugin(async () => {
     () => getMessenger()?.applySettings(),
   )
 
+  const { pushURL, pushKey } = useRuntimeConfig().public
   let ownsTab = false
+  watch(() => [
+    settings.notifMessages, settings.language,
+    ...contacts.friends.map(f => f.pk + ':' + (f.mutedUntil ?? 0)),
+    ...contacts.blocks.map(b => b.pk),
+  ].join('|'), () => { if (ownsTab) refreshPush() })
   let starting = false
   let retryTimer: ReturnType<typeof setTimeout> | undefined
   const clearRetry = () => {
@@ -110,9 +121,13 @@ export default defineNuxtPlugin(async () => {
       if (!ownsTab) {
         ownsTab = await acquireTabLock(navigator.locks, () => {})
         ui.isMainTab = ownsTab
-        if (ownsTab) useNotifications().navigateFromNotification()
+        if (ownsTab) {
+          useNotifications().navigateFromNotification()
+          configurePush(pushURL, pushKey)
+        }
       }
       if (identity.ready && ownsTab) {
+        refreshPush()
         await (getMessenger() ?? createMessenger()).start()
       }
     } catch (error) {
@@ -139,7 +154,10 @@ export default defineNuxtPlugin(async () => {
 
   const onNetworkChange = () => {
     ui.online = navigator.onLine
-    if (ui.online) void getMessenger()?.reconnect()
+    if (ui.online) {
+      if (ownsTab) refreshPush()
+      void getMessenger()?.reconnect()
+    }
   }
   const onVisible = () => {
     if (document.visibilityState !== 'visible') return
@@ -148,6 +166,7 @@ export default defineNuxtPlugin(async () => {
       void router.replace('/lock')
       return
     }
+    if (ownsTab) refreshPush(true)
     void getMessenger()?.reconnect()
     void ui.updateBadge()
   }
