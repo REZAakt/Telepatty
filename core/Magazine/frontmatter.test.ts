@@ -26,6 +26,13 @@ describe('splitFrontmatter', () => {
     expect(data.title).toBe('A')
     expect(body.startsWith('body')).toBe(true)
   })
+
+  it('accepts a UTF-8 byte order mark before the frontmatter', () => {
+    expect(splitFrontmatter('\uFEFF---\ntitle: Translation\n---\nBody')).toEqual({
+      data: { title: 'Translation' },
+      body: 'Body',
+    })
+  })
 })
 
 describe('parseYamlSubset', () => {

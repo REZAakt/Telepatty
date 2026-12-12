@@ -72,7 +72,7 @@ export class Messenger {
   /** last time pending friend requests were re-published (throttle, see below) */
   private lastRequestResend = 0
   purgeTimer: ReturnType<typeof setInterval> | null = null
-  private unsubReceive: (() => void)[] = []
+  private startupVersion = 0
   /** file-transfer event fan-out (registered by FileTransferManager on start) */
   private fileChannelCbs: ((pk: string, open: boolean) => void)[] = []
   private fileBufferCbs: ((pk: string) => void)[] = []
@@ -82,15 +82,21 @@ export class Messenger {
   async start(): Promise<void> {
     const id = useIdentityStore()
     const settings = useSettingsStore()
-    if (!id.skBytes || this.nostr) return
+    const sk = id.skBytes
+    if (!id.ready || !sk || this.nostr) return
+    const pk = id.pk
+    const version = ++this.startupVersion
     const db = getDb()
     await pruneProcessedEvents(db)
-    const checkpoint = await newestSyncCheckpoint(db, id.pk)
+    const checkpoint = await newestSyncCheckpoint(db, pk)
+    const lamport = await db.messages.orderBy('lamport').last()
+    if (version !== this.startupVersion || !id.ready || id.pk !== pk) return
+    this.lamport.last = lamport?.lamport ?? 0
     const sinceMs = checkpoint ? Math.max(0, checkpoint - SYNC_SAFETY_WINDOW_MS) : this.clock.now() - SYNC_SAFETY_WINDOW_MS
 
     this.nostr = new NostrTransport({
       relays: settings.relays,
-      identity: { sk: id.skBytes, pk: id.pk },
+      identity: { sk, pk },
       clock: this.clock,
       minAccepts: settings.minRelays,
       since: Math.floor(sinceMs / 1000),
@@ -98,13 +104,17 @@ export class Messenger {
       markWrapProcessed: async (wrapId, createdAt, outcome) => {
         await markEventsProcessed(db, [wrapId], outcome)
         await Promise.all(settings.relays.map((relay) =>
-          saveSyncState(db, { relay, recipientPk: id.pk, lastEventAt: createdAt * 1000, eose: false }),
+          saveSyncState(db, { relay, recipientPk: pk, lastEventAt: createdAt * 1000, eose: false }),
         ))
       },
       onStatus: (status) => {
         // per-relay health comes from dedicated REQ→EOSE probes (settings page);
         // pool status only drives the global header chip
         useUiStoreSafe().transportStatus = status
+        if (status === 'connected') {
+          void this.outbox?.process()
+          void this.resendPendingRequests()
+        }
       },
 
     })
@@ -171,26 +181,21 @@ export class Messenger {
 
     this.router.register(this.nostr)
     this.router.register(this.webrtc)
-    this.unsubReceive.push(this.router.onReceive((env, meta) => void this.handleEnvelope(env, meta)))
+    this.router.onReceive((env, meta) => void this.handleEnvelope(env, meta))
 
     this.nostr.connect()
+    useUiStoreSafe().transportStatus = this.nostr.status()
     void this.outbox.process()
-    // requests that were pending when the app was last closed go out again
-    void this.resendPendingRequests(true)
-    await purgeExpired(db, this.clock)
-    this.purgeTimer = setInterval(() => void purgeExpired(getDb(), this.clock), 60_000)
-
-    // lamport bootstrap: max across stored messages (lamport is indexed since v3)
-    const lam = await db.messages.orderBy('lamport').last()
-    this.lamport.last = lam?.lamport ?? 0
-
+    const purge = () => void purgeExpired(db, this.clock).catch((error) => {
+      console.error('[telepatty] expired message cleanup failed', error)
+    })
+    purge()
+    this.purgeTimer = setInterval(purge, 60_000)
   }
 
   stop(): void {
-    for (const un of this.unsubReceive) un()
-    this.unsubReceive = []
-    this.nostr?.stop()
-    this.webrtc?.stop()
+    this.startupVersion++
+    this.router.stopAll()
     if (this.purgeTimer) clearInterval(this.purgeTimer)
     this.purgeTimer = null
     this.outbox?.stop()
@@ -240,16 +245,19 @@ export class Messenger {
    * Throttled: a reconnect fires on every focus/visibility change, and the
    * receiving side rate-limits friend requests to 5 per sender per hour — an
    * unthrottled resend storm would burn that budget and the request would be
-   * dropped as rate-limited. `force` is used once at boot.
+   * dropped as rate-limited.
    */
-  async resendPendingRequests(force = false): Promise<void> {
+  async resendPendingRequests(): Promise<void> {
     const id = useIdentityStore()
-    if (!id.skBytes || !this.nostr) return
-    const now = this.clock.now()
-    if (!force && now - this.lastRequestResend < REQUEST_RESEND_INTERVAL_MS) return
-    this.lastRequestResend = now
+    const nostr = this.nostr
+    if (!id.ready || nostr?.status() !== 'connected') return
     const contacts = useContactsStore()
+    if (!contacts.outgoingRequests.length) return
+    const now = this.clock.now()
+    if (now - this.lastRequestResend < REQUEST_RESEND_INTERVAL_MS) return
+    this.lastRequestResend = now
     for (const req of [...contacts.outgoingRequests]) {
+      if (this.nostr !== nostr) return
       if (contacts.friendPks.has(req.pk)) continue
       await this.sendFriendRequest(req.pk, id.displayName, req.relays)
     }

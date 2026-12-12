@@ -74,13 +74,10 @@ const refreshConnection = async () => {
 };
 
 /**
- * Lock the app: drop the decrypted key AND stop the transports (a locked app must
- * not keep receiving), then go to /lock. `plugins/init.client.ts` also enforces
- * the lock on EVERY navigation, so a page change can never slip past it.
+ * Changing identity readiness stops the transports in the bootstrap plugin.
  */
 const lockApp = () => {
   identity.lockNow();
-  getMessenger()?.stop();
   void router.replace("/lock");
 };
 
@@ -95,11 +92,17 @@ const nav = [
 // the composer, so it slides away (Telegram does the same)
 const route = useRoute();
 const inChat = computed(() => route.path.startsWith("/chat/"));
+const inAccountFlow = computed(() => ["/onboarding", "/lock"].includes(route.path.replace(/\/$/, "")));
+const currentNav = (to: string) => {
+  if (route.path === to || route.path === `${to}/`) return "page";
+  if (to !== "/" && route.path.startsWith(`${to}/`)) return "location";
+  return undefined;
+};
 </script>
 
 <template>
   <div
-    class="h-dvh overflow-hidden flex flex-col"
+    class="h-dvh overflow-hidden flex flex-col [--tp-mobile-nav-offset:calc(4.75rem_+_env(safe-area-inset-bottom))]"
     :class="{ 'tp-resizing': resizing }"
   >
     <!-- header -->
@@ -130,12 +133,12 @@ const inChat = computed(() => route.path.startsWith("/chat/"));
         />
         <span>Telepatty</span>
       </NuxtLink>
-      <UBadge :color="connColor" variant="subtle" size="sm" class="tp-mono">
+      <UBadge v-if="!inAccountFlow" :color="connColor" variant="subtle" size="sm" class="tp-mono" role="status">
         {{ connLabel }}
       </UBadge>
       <!-- manual re-check: only while the chip is NOT green (online needs no retry) -->
       <UButton
-        v-if="connState !== 'online'"
+        v-if="!inAccountFlow && connState !== 'online'"
         icon="i-lucide-refresh-cw"
         variant="ghost"
         color="neutral"
@@ -146,9 +149,14 @@ const inChat = computed(() => route.path.startsWith("/chat/"));
         @click="refreshConnection"
       />
       <div class="flex-1" />
-      <UBadge v-if="chats.totalUnread" color="error" size="sm">{{
-        chats.totalUnread
-      }}</UBadge>
+      <UBadge
+        v-if="chats.totalUnread && !inAccountFlow"
+        color="error"
+        size="sm"
+        :class="{ 'hidden md:inline-flex': !inChat }"
+      >
+        {{ chats.totalUnread }}
+      </UBadge>
       <UButton
         v-if="identity.hasLock && !identity.locked"
         icon="i-lucide-lock"
@@ -202,21 +210,30 @@ const inChat = computed(() => route.path.startsWith("/chat/"));
 
     <!-- mobile bottom nav -->
     <nav
-      v-if="!inChat"
-      class="md:hidden shrink-0 tp-panel border-x-0 border-b-0 rounded-none grid grid-cols-4 h-14 pb-[env(safe-area-inset-bottom)]"
-      aria-label="mobile"
+      v-if="!inChat && !inAccountFlow"
+      class="md:hidden shrink-0 tp-mobile-nav-shell"
+      :aria-label="t('nav.primary')"
     >
-      <UButton
-        v-for="n in nav"
-        :key="n.to"
-        :to="n.to"
-        :icon="n.icon"
-        :label="t(n.label)"
-        variant="ghost"
-        size="sm"
-        class="justify-center"
-        :color="$route.path === n.to ? 'primary' : 'neutral'"
-      />
+      <div class="tp-mobile-nav">
+        <NuxtLink
+          v-for="n in nav"
+          :key="n.to"
+          :to="n.to"
+          :aria-current="currentNav(n.to)"
+          class="tp-mobile-nav-link"
+        >
+          <span class="tp-mobile-nav-icon" aria-hidden="true">
+            <UIcon :name="n.icon" class="size-5" />
+            <span v-if="n.to === '/' && chats.totalUnread" class="tp-mobile-nav-badge">
+              {{ chats.totalUnread > 99 ? '99+' : chats.totalUnread }}
+            </span>
+          </span>
+          <span>{{ t(n.label) }}</span>
+          <span v-if="n.to === '/' && chats.totalUnread" class="sr-only">
+            {{ t('chats.unreadDivider') }} {{ chats.totalUnread }}
+          </span>
+        </NuxtLink>
+      </div>
     </nav>
 
     <ClientOnly>
@@ -226,7 +243,87 @@ const inChat = computed(() => route.path.startsWith("/chat/"));
       <!-- the single reusable, dismissible permission prompt (friends/onboarding/settings call suggest()) -->
       <PermissionPrompt />
       <!-- forced multi-tab guard: full-screen block when another tab holds the account -->
-      <TabGuard v-if="!ui.isMainTab" />
+      <TabGuard v-if="identity.ready && !ui.isMainTab" />
     </ClientOnly>
   </div>
 </template>
+
+<style scoped>
+.tp-mobile-nav-shell {
+  padding: 0.35rem 0.625rem max(0.5rem, env(safe-area-inset-bottom));
+  padding-left: max(0.625rem, env(safe-area-inset-left));
+  padding-right: max(0.625rem, env(safe-area-inset-right));
+}
+
+.tp-mobile-nav {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border: 1px solid color-mix(in srgb, var(--tp-accent) 20%, var(--tp-border));
+  border-radius: 1.25rem;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--tp-accent) 9%, var(--tp-panel)), var(--tp-panel) 65%);
+  box-shadow: 0 0.5rem 1.5rem -0.5rem color-mix(in srgb, var(--tp-accent) 18%, var(--tp-bg));
+}
+
+.tp-mobile-nav-link {
+  --nav-highlight: color-mix(in srgb, var(--tp-accent) 48%, var(--ui-text));
+  display: flex;
+  min-height: 3.125rem;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  border: 1px solid transparent;
+  border-radius: 1rem;
+  color: var(--ui-text-muted);
+  font-size: clamp(0.625rem, 3.1vw, 0.75rem);
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  transition: background-color 160ms ease, color 160ms ease, transform 160ms ease;
+}
+
+.tp-mobile-nav-link[aria-current] {
+  color: var(--nav-highlight);
+  border-color: color-mix(in srgb, var(--tp-accent) 24%, transparent);
+  background: color-mix(in srgb, var(--tp-accent) 13%, var(--tp-panel));
+}
+
+.tp-mobile-nav-link:focus-visible {
+  outline: 2px solid var(--nav-highlight);
+  outline-offset: -2px;
+}
+
+.tp-mobile-nav-link:active {
+  transform: scale(0.96);
+}
+
+.tp-mobile-nav-icon {
+  position: relative;
+  display: grid;
+  width: 2.5rem;
+  height: 1.6rem;
+  place-items: center;
+  border-radius: 0.65rem;
+}
+
+.tp-mobile-nav-link[aria-current] .tp-mobile-nav-icon {
+  background: color-mix(in srgb, var(--tp-accent) 15%, transparent);
+}
+
+.tp-mobile-nav-badge {
+  position: absolute;
+  inset-block-start: -0.2rem;
+  inset-inline-end: -0.3rem;
+  min-width: 0.9rem;
+  padding-inline: 0.15rem;
+  border: 1px solid var(--tp-panel);
+  border-radius: 999px;
+  background: var(--ui-error);
+  color: var(--ui-bg);
+  font-size: 0.625rem;
+  line-height: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+</style>

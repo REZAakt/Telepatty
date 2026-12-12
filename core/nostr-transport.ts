@@ -7,24 +7,16 @@ import type { Envelope } from './protocol'
 import { MAX_ENVELOPE_BYTES, parseEnvelope } from './protocol'
 import type { Clock } from './clock'
 import type { ReceiveHandler, ReceiveMeta, SendResult, TransportId, TransportStatus } from './router'
-import { normalizeRelayUrl } from './relay-health'
+import { normalizeURL } from 'nostr-tools/utils'
 
-/**
- * How long a connection attempt keeps saying "connecting" while no relay is up
- * before the transport admits it is offline. Relays handshake slowly on bad
- * mobile links, and the old single one-shot 4s check — with nothing re-checking
- * afterwards — left the header chip on "offline" until the next focus event,
- * which is exactly the reported "it says offline until it becomes online".
- */
+/** Time to show "connecting" and minimum gap between automatic redials. */
 const CONNECT_WINDOW_MS = 12_000
 /** Re-read the relay picture this often while nothing is up (self-correcting). */
 const OFFLINE_POLL_MS = 3_000
 /** …and this often once a relay is up (only has to notice a dropped socket). */
 const ONLINE_POLL_MS = 20_000
 /**
- * Settle window after the first EOSE of a connection window: the second/third
- * relay of a pool usually finishes replaying its own mailbox slightly later, and
- * those wraps are still history, not live traffic.
+ * Grace period after a relay finishes replaying its mailbox.
  */
 const LIVE_AFTER_EOSE_MS = 3_000
 /**
@@ -43,8 +35,7 @@ const EOSE_TIMEOUT_MS = 15_000
  * listening here; treating it as live is what made the old build ring (and toast)
  * for messages that had arrived hours earlier, the moment the app opened.
  *
- * `windowStart` is the moment the current connection window began (or the
- * moment a live relay dropped — the pool then re-subscribes and replays again).
+ * `windowStart` is the moment the relay subscription began.
  */
 export function isLiveReceive(now: number, windowStart: number, eoseAt: number): boolean {
   if (eoseAt > 0) return now - eoseAt >= LIVE_AFTER_EOSE_MS
@@ -77,84 +68,82 @@ export interface NostrTransportOptions {
  */
 export class NostrTransport {
   readonly id: TransportId = 'nostr'
-  private pool: SimplePool
+  private pool = new SimplePool()
 
-  private subs: SubCloser | null = null
+  private listening = false
+  private subs = new Map<string, SubCloser>()
+  private receiving = new Set<string>()
   private cbs = new Set<ReceiveHandler>()
   private health = new Map<string, boolean>()
   private current: TransportStatus = 'disconnected'
   private opts: NostrTransportOptions
   /** when the current connection window began — or when a live relay dropped */
   private windowStart = 0
-  /** first EOSE of this window: from here on the stream is genuinely live */
-  private eoseAt = 0
   private poll: ReturnType<typeof setTimeout> | null = null
+  private lastDialAt = 0
 
   constructor(opts: NostrTransportOptions) {
     this.opts = opts
-    this.pool = new SimplePool({ enableReconnect: true })
   }
 
   connect(): void {
-    if (this.subs) return
+    if (this.listening) return
+    this.listening = true
     this.windowStart = Date.now()
-    // a fresh window: the pool will replay our stored mailbox all over again,
-    // so nothing arriving before the next EOSE counts as live
-    this.eoseAt = 0
-    this.setStatus('connecting')
-    const since = this.opts.since ?? Math.floor(this.opts.clock.now() / 1000) - 2 * 86_400
-    const filter: Filter = { kinds: [1059], '#p': [this.opts.identity.pk], since }
-    try {
-      this.subs = this.pool.subscribeMany(this.opts.relays, filter, {
-        onevent: (ev: NostrEvent) => void this.handleWrap(ev),
-        // a relay answering EOSE is proof it is up: flip to online at once
-        // instead of waiting for the next poll tick
-        oneose: () => {
-          if (!this.eoseAt) this.eoseAt = Date.now()
-          this.recomputeHealth()
-        },
-        onclose: () => this.recomputeHealth(),
-      })
-    } catch {
-      /* subscribeMany could not even create the subscription: no poll is armed
-         (there is nothing to read from the pool) and reconnect() retries */
-      return
-    }
-
-    // re-read the relay picture on a timer for as long as the transport lives:
-    // the old ONE-SHOT 4s check froze the status and left the chip "offline"
-    // until the next focus/visibility event (see armPoll)
-    this.armPoll()
+    this.dialMissingRelays()
+    this.recomputeHealth()
   }
 
-  /**
-   * The ONE place the transport's status is decided, read straight from the pool:
-   *
-   *  - at least one relay socket is up → `connected`;
-   *  - nothing up, but the current attempt window is still open → `connecting`
-   *    (relays are being dialed or retried — this is what the header chip shows
-   *    at cold start instead of a premature "offline");
-   *  - no relay up and the window has run out (or there are no relays at all) →
-   *    `disconnected`, the honest verdict.
-   */
+  private dialMissingRelays(): void {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+    const missing = new Set(this.opts.relays.map(relayKey).filter((relay) => !this.subs.has(relay)))
+    if (!missing.size) return
+    this.lastDialAt = Date.now()
+    const since = this.opts.since ?? Math.floor(this.opts.clock.now() / 1000) - 2 * 86_400
+    // A failed handshake ends the pool subscription. Retry each missing relay
+    // independently so that working subscriptions stay open.
+    for (const relay of missing) {
+      try {
+        const subscribedAt = Date.now()
+        let eoseAt = 0
+        const filter: Filter = { kinds: [1059], '#p': [this.opts.identity.pk], since }
+        const sub = this.pool.subscribeMany([relay], filter, {
+          maxWait: 9_000,
+          onevent: (event) => {
+            if (this.subs.get(relay) !== sub) return
+            const live = isLiveReceive(Date.now(), subscribedAt, eoseAt)
+            void this.receive(event, { live })
+          },
+          oneose: () => {
+            if (this.subs.get(relay) !== sub || !this.pool.listConnectionStatus().get(relay)) return
+            eoseAt = Date.now()
+            this.recomputeHealth()
+          },
+          onclose: () => {
+            if (this.subs.get(relay) !== sub) return
+            this.subs.delete(relay)
+            this.recomputeHealth()
+          },
+        })
+        this.subs.set(relay, sub)
+      } catch {
+        // A bad relay URL must leave other relays usable.
+      }
+    }
+  }
+
   private recomputeHealth(): void {
-    // stopped (or never started): a late pool callback must not resurrect a status
-    if (!this.subs) return
-    const m = this.pool.listConnectionStatus()
-    // pool keys are normalized URLs (wss://nos.lol → wss://nos.lol/) — compare canonically
-    this.health = new Map(this.opts.relays.map((r) => [r, m.get(normalizeRelayUrl(r)) === true || m.get(r) === true] as [string, boolean]))
-    const anyConnected = [...this.health.values()].some(Boolean)
-    if (anyConnected) {
+    if (!this.listening) return
+    const sockets = this.pool.listConnectionStatus()
+    this.health = new Map(this.opts.relays.map((url) => {
+      const relay = relayKey(url)
+      return [url, this.subs.has(relay) && sockets.get(relay) === true]
+    }))
+    if ([...this.health.values()].some(Boolean)) {
       this.setStatus('connected')
     } else {
-      // a relay that just dropped opens a NEW window: the pool retries it by
-      // itself (enableReconnect) and the next poll flips us back to online, so
-      // one socket hiccup never reads as "offline" for the rest of the session
       if (this.current === 'connected') {
         this.windowStart = Date.now()
-        // the pool re-subscribes on its own after a drop, replaying the mailbox
-        // again — so everything until the next EOSE is history, not live
-        this.eoseAt = 0
       }
       const expired = Date.now() - this.windowStart >= CONNECT_WINDOW_MS
       this.setStatus(!this.opts.relays.length || expired ? 'disconnected' : 'connecting')
@@ -162,19 +151,16 @@ export class NostrTransport {
     this.armPoll()
   }
 
-  /**
-   * Re-read the relay picture on a timer — fast (3s) while nothing is up so the
-   * status corrects itself without a focus/visibility event, slow (20s) once a
-   * relay is up, where the only job is noticing a dropped socket.
-   */
   private armPoll(): void {
     if (this.poll) clearTimeout(this.poll)
+    this.poll = null
+    if (!this.opts.relays.length) return
     this.poll = setTimeout(() => {
       this.poll = null
+      if (Date.now() - this.lastDialAt >= CONNECT_WINDOW_MS) this.dialMissingRelays()
       this.recomputeHealth()
     }, this.current === 'connected' ? ONLINE_POLL_MS : OFFLINE_POLL_MS)
   }
-
 
   private setStatus(s: TransportStatus): void {
     if (this.current === s) return
@@ -182,21 +168,22 @@ export class NostrTransport {
     this.opts.onStatus?.(s, this.health)
   }
 
-  /**
-   * Is the stream we are reading right now live — or is a relay still replaying
-   * the mailbox we missed while this device was offline? See `isLiveReceive`.
-   */
-  private liveNow(now = Date.now()): boolean {
-    return isLiveReceive(now, this.windowStart, this.eoseAt)
+  private async receive(wrap: NostrEvent, meta: ReceiveMeta): Promise<void> {
+    if (this.receiving.has(wrap.id)) return
+    this.receiving.add(wrap.id)
+    try {
+      await this.handleWrap(wrap, meta)
+    } catch (error) {
+      console.error('[telepatty] relay event processing failed', error)
+    } finally {
+      this.receiving.delete(wrap.id)
+    }
   }
 
-  private async handleWrap(wrap: NostrEvent): Promise<void> {
+  private async handleWrap(wrap: NostrEvent, meta: ReceiveMeta): Promise<void> {
     // A relay is untrusted. Reject cheaply before NIP-59/NIP-44 work.
     if (!isSafeGiftWrap(wrap)) return
-    // decided the moment the wrap ARRIVES — before the awaits below, so a slow
-    // decrypt cannot promote a replayed message into a live one
-    const meta: ReceiveMeta = { live: this.liveNow() }
-    if (await this.opts.isWrapProcessed?.(wrap.id)) return
+    if (await this.opts.isWrapProcessed?.(wrap.id) || !this.listening) return
     const opened = openWrap(wrap, this.opts.identity.sk)
     if (!opened) {
       await this.opts.markWrapProcessed?.(wrap.id, wrap.created_at, 'ignored')
@@ -220,6 +207,7 @@ export class NostrTransport {
       return
     }
     await this.opts.markWrapProcessed?.(wrap.id, wrap.created_at, 'message')
+    if (!this.listening) return
     for (const cb of this.cbs) cb(parsed.env, meta)
   }
 
@@ -236,7 +224,7 @@ export class NostrTransport {
    * (no relay list in the link) looked broken while the invite link worked.
    */
   async sendTo(env: Envelope, extraRelays: string[]): Promise<SendResult> {
-    const targets = [...new Set([...this.opts.relays, ...extraRelays.map((r) => normalizeRelayUrl(r))])]
+    const targets = [...new Set([...this.opts.relays, ...extraRelays.map(relayKey)])]
     return this.publish(sealEnvelope(env, this.opts.identity, env.to, env.expireAt), targets, 1)
   }
 
@@ -264,15 +252,10 @@ export class NostrTransport {
     const prev = this.opts.relays
     const changed =
       !!next.relays && (next.relays.length !== prev.length || next.relays.some((r, i) => r !== prev[i]))
+    const wasListening = this.listening
+    if (changed) this.stop()
     this.opts = { ...this.opts, ...next }
-    if (!changed) return
-    try {
-      this.pool.close(prev)
-    } catch {
-      /* sockets already gone */
-    }
-    this.health = new Map()
-    this.reconnect()
+    if (changed && wasListening) this.connect()
   }
 
   onReceive(cb: ReceiveHandler): () => void {
@@ -290,24 +273,32 @@ export class NostrTransport {
 
   /** Re-evaluate relay connections (on focus/online). */
   reconnect(): void {
-    if (this.subs) {
-      this.subs.close('reconnect')
-      this.subs = null
+    if (!this.listening) {
+      this.connect()
+      return
     }
-    this.connect()
+    if (this.current === 'disconnected') this.windowStart = Date.now()
+    this.dialMissingRelays()
+    this.recomputeHealth()
   }
 
   stop(): void {
-    try {
-      this.subs?.close('stop')
-    } catch {
-      /* already closed */
-    }
-    this.subs = null
+    this.listening = false
+    this.subs.clear()
     if (this.poll) clearTimeout(this.poll)
     this.poll = null
-    this.pool.close(this.opts.relays)
+    this.pool.destroy()
+    this.pool = new SimplePool()
+    this.health = new Map()
     this.setStatus('disconnected')
+  }
+}
+
+function relayKey(url: string): string {
+  try {
+    return normalizeURL(url)
+  } catch {
+    return url
   }
 }
 

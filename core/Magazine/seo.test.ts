@@ -129,6 +129,15 @@ describe("articleHeadHtml (head-injection logic)", () => {
     );
   });
 
+  it("uses the English canonical URL and links to both editions when available", () => {
+    const english = { ...a, language: "en" as const };
+    const head = articleHeadHtml(english, { origin: ORIGIN, baseURL: BASE, translated: true });
+    expect(head).toContain('rel="canonical" href="https://telepatty.ir/Magazine/en/hello-world/"');
+    expect(head).toContain('hreflang="fa" href="https://telepatty.ir/Magazine/hello-world/"');
+    expect(head).toContain('hreflang="en" href="https://telepatty.ir/Magazine/en/hello-world/"');
+    expect(articleBodyHtml(english)).toContain('lang="en" dir="ltr"');
+  });
+
   it("ESCAPES quotes/HTML in titles and descriptions (frontmatter is input)", () => {
     expect(html).not.toContain("<Great>");
     expect(html).not.toContain("<b>HTML</b>");

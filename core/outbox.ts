@@ -58,6 +58,7 @@ const MAX_ATTEMPTS = 8
 export class Outbox {
   private timer: ReturnType<typeof setTimeout> | null = null
   private inflight = new Set<string>()
+  private stopped = false
   constructor(private deps: OutboxDeps) {}
 
   /** Enqueue a chat message for sending. `id` may be preset (file transfers). */
@@ -121,9 +122,11 @@ export class Outbox {
 
   /** Run one sweep over due pending messages. Safe to call on start/reconnect/interval. */
   async process(): Promise<void> {
+    if (this.stopped) return
     const now = this.deps.clock.now()
     const due = await this.deps.due(now)
     for (const msg of due) {
+      if (this.stopped) return
       if (this.inflight.has(msg.id)) continue
       this.inflight.add(msg.id)
       try {
@@ -149,12 +152,12 @@ export class Outbox {
   }
 
   private schedule(): void {
-    if (this.timer) return
+    if (this.stopped || this.timer) return
     const tick = async () => {
       this.timer = null
       await this.process()
       const next = await this.deps.nextAttemptAt()
-      if (next !== null) {
+      if (!this.stopped && next !== null) {
         const delay = Math.max(500, Math.min(next - this.deps.clock.now(), MAX_DELAY))
         this.timer = setTimeout(tick, delay)
       }
@@ -163,6 +166,7 @@ export class Outbox {
   }
 
   stop(): void {
+    this.stopped = true
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
   }

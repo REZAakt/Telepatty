@@ -10,7 +10,8 @@ the magazine is as local as the messenger.
 | Path                              | Purpose                                                                              |
 | --------------------------------- | ------------------------------------------------------------------------------------ |
 | `content/Magazine/_categories.md` | Category definitions (frontmatter only). Files starting with `_` are never articles. |
-| `content/Magazine/<slug>.md`      | One article per file. The slug (URL) is the file name without `.md`.                 |
+| `content/Magazine/<slug>.md`      | Persian article at `/Magazine/<slug>`.                                               |
+| `content/Magazine/<slug>.en.md`   | English article at `/Magazine/en/<slug>`. Use the same slug to link the editions.     |
 | `public/media/`                   | Images/videos referenced by articles.                                                |
 
 ## Categories (`_categories.md`)
@@ -32,6 +33,10 @@ categories:
   but shows no chip, and the build logs a clear warning.
 
 ## Article frontmatter
+
+Give each language its own title, summary, tags, and body. You can publish
+either edition first. The Magazine shows a link to the available edition
+when the reader requests a translation that has yet to be published.
 
 ```md
 ---
@@ -156,8 +161,9 @@ MDN | https://developer.mozilla.org
 - **At generate time** (a `prerender:route` hook in `nuxt.config.ts`, running
   inside plain `nuxt generate`) each prerendered shell is rewritten with the
   pure builders from `core/Magazine/seo.ts` (unit-tested):
-  - per-article `<title>`, meta description, canonical
-    (`<origin>/Magazine/<slug>/`), `og:title`, `og:description`,
+  - per-edition `<title>`, meta description, canonical
+    (`<origin>/Magazine/<slug>/` or `<origin>/Magazine/en/<slug>/`), alternate
+    language links when both editions exist, `og:title`, `og:description`,
     `og:type=article`, `og:url`, `og:image` (absolute PNG/JPG URL — falls back
     to `media/og-default.png` for SVG/WebP/missing covers, with a build
     warning), `twitter:card=summary_large_image` and

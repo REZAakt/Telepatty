@@ -1,12 +1,15 @@
 import {
   existsSync,
+  mkdtempSync,
   readFileSync,
   readdirSync,
+  rmdirSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { tmpdir } from "node:os";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { splitFrontmatter } from "./frontmatter";
 import {
   articleRoutes,
@@ -20,14 +23,19 @@ const ORIGIN = "https://telepatty.ir";
 /** The REAL content folder — the source of truth the build reads. */
 const CONTENT_DIR = join(process.cwd(), "content/Magazine");
 
-/** Temp markdown files this suite drops into `content/` (always removed again). */
+/** Keep fixtures outside the real content folder while other tests read it. */
 const tempFiles: string[] = [];
+let fixtureDir: string;
+beforeEach(() => {
+  fixtureDir = mkdtempSync(join(tmpdir(), "telepatty-sitemap-"));
+});
+
 function addTempArticle(
   name: string,
   frontmatter: string,
   body = "Body text.",
 ): string {
-  const file = join(CONTENT_DIR, name);
+  const file = join(fixtureDir, name);
   writeFileSync(file, `---\n${frontmatter}\n---\n\n${body}\n`, "utf8");
   tempFiles.push(file);
   return file;
@@ -39,9 +47,11 @@ function removeTempArticle(file: string): void {
 }
 afterEach(() => {
   while (tempFiles.length) removeTempArticle(tempFiles[tempFiles.length - 1]!);
+  rmdirSync(fixtureDir);
 });
 
-const urls = () => sitemapUrls(listArticles(CONTENT_DIR), { origin: ORIGIN });
+const articles = () => [...listArticles(CONTENT_DIR), ...listArticles(fixtureDir)];
+const urls = () => sitemapUrls(articles(), { origin: ORIGIN });
 const locs = () => urls().map((u) => u.loc);
 const entryFor = (slug: string) =>
   urls().find((u) => u.loc.endsWith(`/Magazine/${slug}`));
@@ -59,7 +69,7 @@ describe("a new markdown file is all it takes to enter the sitemap", () => {
     expect(locs()).toContain(`${ORIGIN}/Magazine/tmp-sitemap-article`);
     expect(entryFor("tmp-sitemap-article")?.lastmod).toBe("2026-01-02");
     // the same file also feeds the prerender list, so the URL answers 200, not 404
-    expect(articleRoutes(listArticles(CONTENT_DIR))).toContain(
+    expect(articleRoutes(articles())).toContain(
       "/Magazine/tmp-sitemap-article",
     );
 
@@ -88,6 +98,15 @@ describe("a new markdown file is all it takes to enter the sitemap", () => {
     expect(entries.every((e) => e.loc.startsWith(`${ORIGIN}/Magazine/`))).toBe(
       true,
     );
+  });
+
+  it("publishes only existing translations and still builds both browser routes", () => {
+    addTempArticle("tmp-english-only.en.md", "title: 'English only'\ndate: 2026-01-02");
+    expect(locs()).toContain(`${ORIGIN}/Magazine/en/tmp-english-only`);
+    expect(locs()).not.toContain(`${ORIGIN}/Magazine/tmp-english-only`);
+    expect(articleRoutes(articles())).toEqual(expect.arrayContaining([
+      "/Magazine/tmp-english-only", "/Magazine/en/tmp-english-only",
+    ]));
   });
 });
 
@@ -147,19 +166,20 @@ describe("url shapes", () => {
     expect(basePath("/preview/")).toBe("/preview");
     expect(basePath("preview")).toBe("/preview");
     expect(
-      sitemapUrls([{ slug: "a", lastmod: "" }], {
+      sitemapUrls([{ slug: "a", language: "fa", lastmod: "" }], {
         origin: "https://telepatty.ir/",
         baseURL: "/preview/",
       }),
     ).toEqual([{ loc: "https://telepatty.ir/preview/Magazine/a" }]);
   });
 
-  it("articleRoutes() mirrors the URL slugs as app routes", () => {
+  it("prerenders both language routes without duplicates", () => {
     expect(
       articleRoutes([
-        { slug: "x", lastmod: "2026-01-01" },
-        { slug: "y", lastmod: "" },
+        { slug: "x", language: "fa", lastmod: "2026-01-01" },
+        { slug: "x", language: "en", lastmod: "2026-01-01" },
+        { slug: "y", language: "en", lastmod: "" },
       ]),
-    ).toEqual(["/Magazine/x", "/Magazine/y"]);
+    ).toEqual(["/Magazine/x", "/Magazine/en/x", "/Magazine/y", "/Magazine/en/y"]);
   });
 });

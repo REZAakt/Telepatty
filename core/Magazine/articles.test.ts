@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, afterEach } from 'vitest'
-import { normalizeCategories, validateCategory, buildArticle, readingMinutes, byNewest } from './articles'
+import { articleFile, articlesForLanguage, normalizeCategories, validateCategory, buildArticle, readingMinutes, byNewest } from './articles'
 import { resolveMediaUrl, cleanMediaName } from './media'
 
 const categories = normalizeCategories({
@@ -10,6 +10,25 @@ const categories = normalizeCategories({
 })
 
 afterEach(() => vi.restoreAllMocks())
+
+it('shows each story once, preferring the requested translation and keeping single-language stories reachable', () => {
+  const entries = {
+    'bilingual.md': 'Persian edition',
+    'bilingual.en.md': 'English edition',
+    'persian-only.md': 'Persian only',
+    'english-only.en.md': 'English only',
+  }
+  const articles = Object.entries(entries).map(([name, title]) => {
+    const { slug, language } = articleFile(name)!
+    return buildArticle(slug, `---\ntitle: ${title}\ndate: 2026-01-02\n---\n`, categories, '/', language).article!
+  })
+  expect(articlesForLanguage(articles, 'en').map((a) => a.title)).toEqual([
+    'English edition', 'English only', 'Persian only',
+  ])
+  expect(articlesForLanguage(articles, 'fa').map((a) => a.title)).toEqual([
+    'Persian edition', 'English only', 'Persian only',
+  ])
+})
 
 describe('normalizeCategories', () => {
   it('maps the reference-style frontmatter list', () => {

@@ -44,7 +44,7 @@ watch(open, (v) => { if (v) guideOpen.value = true }, { immediate: true })
 
 <template>
   <!-- compact re-open chip: the guide was closed but is still applicable -->
-  <div v-if="open && !guideOpen" class="fixed inset-x-3 bottom-16 md:hidden z-40">
+  <div v-if="open && !guideOpen" class="fixed inset-x-3 bottom-(--tp-mobile-nav-offset) md:hidden z-40">
     <UButton
       block
       icon="i-lucide-download"

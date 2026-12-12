@@ -104,4 +104,17 @@ describe('Outbox', () => {
     const b = await outbox.enqueue(draft)
     expect(a.id).not.toBe(b.id)
   })
+
+  it('does not send work fetched just before the app locked', async () => {
+    const { outbox } = makeOutbox(mem, (msg) => {
+      mem.sent.push(msg.id)
+      return false
+    })
+    const msg = await outbox.enqueue(draft)
+    const sweep = outbox.process()
+    outbox.stop()
+    await sweep
+    expect(mem.sent).toEqual([])
+    expect(mem.store.get(msg.id)?.state).toBe('pending')
+  })
 })

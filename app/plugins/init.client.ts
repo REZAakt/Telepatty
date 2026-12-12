@@ -1,15 +1,6 @@
-import { getDb } from '~~/core/db'
 import { acquireTabLock } from '~~/core/tab-lock'
 import { activateLocale } from '../composables/useAppLocale'
-
-function tSafeInit(key: string): string {
-  try {
-    // i18n without component context
-    return useNuxtApp().$i18n.t(key)
-  } catch {
-    return key
-  }
-}
+import { createMessenger, getMessenger } from '../services/messenger'
 
 /** Client bootstrap: db → stores → routing gate → messenger → global listeners. */
 
@@ -46,9 +37,6 @@ export default defineNuxtPlugin(async () => {
   } catch {
     /* never block boot on theming */
   }
-
-
-
   const identity = useIdentityStore()
   await identity.bootstrap()
   const contacts = useContactsStore()
@@ -100,100 +88,72 @@ export default defineNuxtPlugin(async () => {
    */
   watch(
     () => [settings.relays.join(','), settings.requireMinRelays, settings.webrtcMode, settings.iceServersText].join('|'),
-    async () => {
-      const { getMessenger } = await import('../services/messenger')
-      getMessenger()?.applySettings()
-    },
+    () => getMessenger()?.applySettings(),
   )
 
-  // start transports only when identity is usable
-  if (identity.ready) {
-    const { createMessenger, getMessenger } = await import('../services/messenger')
-
-    // single-tab lock — REQUIRED BEFORE the transports start: a second tab of
-    // the same account must never run the pipelines/signaling (duplicate
-    // WebRTC signaling confuses peers and is one cause of bogus presence).
-    // The full-screen TabGuard overlay replaces the old read-only warning.
-    let transportsStarted = false
-    const startAsMain = async (): Promise<void> => {
-      if (transportsStarted) return
-      transportsStarted = true
-      ui.isMainTab = true
-      if (!getMessenger()) {
-        const m = createMessenger()
-        try {
-          await m.start()
-        } catch (e) {
-          // never crash the whole app on transport/db init — degrade to offline mode
-          console.error('[telepatty] messenger start failed', e)
-          useToast().add({ title: tSafeInit('errors.offline'), color: 'warning' })
-        }
-      }
-      // notification click routing (install capture already ran at boot)
-      useNotifications().navigateFromNotification()
-    }
-
-    const nav = navigator as Navigator & { locks?: LockManager }
-    let takeoverTimer: ReturnType<typeof setInterval> | null = null
-    const stopTakeoverPoll = (): void => {
-      if (takeoverTimer) clearInterval(takeoverTimer)
-      takeoverTimer = null
-    }
-
-    /**
-     * Try to become the main tab: resolves `true` as soon as the lock is OURS
-     * (it then stays held for the page lifetime) and `false` when another tab
-     * holds it. The hold-forever part lives in core/tab-lock.ts (unit-tested) —
-     * awaiting the hold HERE is what made this plugin never resolve, and Nuxt
-     * mounts the app only after its plugins resolve (the blank-white-page bug).
-     */
-    const tryAcquireLock = (): Promise<boolean> => acquireTabLock(nav.locks ?? null, startAsMain)
-    const gotLock = await tryAcquireLock()
-    if (!gotLock) {
-      // blocked: this tab shows the forced overlay until the other one closes.
-      // SELF-CHECK: poll the lock every few seconds; once the other tab is
-      // gone its lock is released, we acquire it, take over the transports and
-      // the overlay disappears. A page REFRESH re-runs this whole boot path,
-      // so a refreshed tab is correctly blocked or unblocked.
-      ui.isMainTab = false
-      takeoverTimer = setInterval(() => {
-        void tryAcquireLock().then((ok) => {
-          if (ok) stopTakeoverPoll()
-        })
-      }, 3_000)
-    }
-
-    // lifecycle listeners
-    const onOnline = () => {
-      ui.online = true
-      void getMessenger()?.reconnect()
-    }
-    const onOffline = () => {
-      ui.online = false
-    }
-    const onVisible = () => {
-      if (document.visibilityState !== 'visible') return
-      // a lock session can expire while the app sits in the background: re-lock
-      // instead of silently continuing with a stale (expired) session
-      if (
-        identity.hasLock &&
-        !identity.locked &&
-        identity.sessionExpiresAt > 0 &&
-        identity.sessionExpiresAt < Date.now()
-      ) {
-        identity.lockNow()
-        void router.replace('/lock')
-        return
-      }
-      void getMessenger()?.reconnect()
-      void getMessenger()?.outbox?.process()
-      ui.updateBadge()
-    }
-    window.addEventListener('online', onOnline)
-    window.addEventListener('offline', onOffline)
-    document.addEventListener('visibilitychange', onVisible)
-    window.addEventListener('focus', onVisible)
+  let ownsTab = false
+  let starting = false
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
+  const clearRetry = () => {
+    clearTimeout(retryTimer)
+    retryTimer = undefined
   }
 
-  void getDb
+  // Creating, restoring or unlocking an identity in this tab all use the same
+  // startup path as a returning user. Hold the tab lock across app lock/unlock.
+  const startMessenger = async (): Promise<void> => {
+    if (!identity.ready || starting || getMessenger()?.nostr) return
+    clearRetry()
+    starting = true
+    ui.transportStatus = 'connecting'
+    try {
+      if (!ownsTab) {
+        ownsTab = await acquireTabLock(navigator.locks, () => {})
+        ui.isMainTab = ownsTab
+        if (ownsTab) useNotifications().navigateFromNotification()
+      }
+      if (identity.ready && ownsTab) {
+        await (getMessenger() ?? createMessenger()).start()
+      }
+    } catch (error) {
+      getMessenger()?.stop()
+      console.error('[telepatty] messenger start failed', error)
+    } finally {
+      starting = false
+      if (identity.ready && !getMessenger()?.nostr) {
+        ui.transportStatus = 'disconnected'
+        retryTimer = setTimeout(() => void startMessenger(), 3_000)
+      }
+    }
+  }
+
+  watch(() => identity.ready, (ready) => {
+    if (ready) {
+      void startMessenger()
+    } else {
+      clearRetry()
+      getMessenger()?.stop()
+      ui.transportStatus = 'disconnected'
+    }
+  }, { immediate: true, flush: 'sync' })
+
+  const onNetworkChange = () => {
+    ui.online = navigator.onLine
+    if (ui.online) void getMessenger()?.reconnect()
+  }
+  const onVisible = () => {
+    if (document.visibilityState !== 'visible') return
+    if (identity.ready && identity.hasLock && identity.sessionExpiresAt > 0 && identity.sessionExpiresAt < Date.now()) {
+      identity.lockNow()
+      void router.replace('/lock')
+      return
+    }
+    void getMessenger()?.reconnect()
+    void ui.updateBadge()
+  }
+  window.addEventListener('online', onNetworkChange)
+  window.addEventListener('offline', onNetworkChange)
+  document.addEventListener('visibilitychange', onVisible)
+  window.addEventListener('focus', onVisible)
+  onNetworkChange()
 })

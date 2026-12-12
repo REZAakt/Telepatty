@@ -6,6 +6,7 @@
 import { splitFrontmatter, type FrontmatterResult } from "./frontmatter";
 import { parseDirectives, isKnownDirective, type RzBlock } from "./directives";
 import { resolveMediaUrl } from "./media";
+import type { AppLocale } from "../prefs";
 
 export interface RzCategory {
   id: string;
@@ -15,8 +16,9 @@ export interface RzCategory {
 }
 
 export interface RzArticle {
-  /** url slug — the .md file name without extension */
+  /** Shared by all translations of the same article. */
   slug: string;
+  language: AppLocale;
   title: string;
   description: string;
   /** unix ms */
@@ -45,6 +47,32 @@ export interface BuildResult {
 
 /** Shape check for a date value: `YYYY-MM-DD` (optionally with time) or full ISO. */
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}([T ][\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/;
+
+export function articleFile(file: string): Pick<RzArticle, "slug" | "language"> | null {
+  const name = file.split("/").at(-1) ?? "";
+  if (!name.endsWith(".md") || name.startsWith("_")) return null;
+  const language = name.endsWith(".en.md") ? "en" : "fa";
+  const slug = name.slice(0, language === "en" ? -6 : -3);
+  return slug ? { slug, language } : null;
+}
+
+export function articlePath(slug: string, language: AppLocale): string {
+  return `/Magazine/${language === "en" ? "en/" : ""}${encodeURIComponent(slug)}`;
+}
+
+export function otherArticleLanguage(language: AppLocale): AppLocale {
+  return language === "fa" ? "en" : "fa";
+}
+
+export function articlesForLanguage(articles: RzArticle[], language: AppLocale): RzArticle[] {
+  const bySlug = new Map<string, RzArticle>();
+  for (const article of articles) {
+    if (article.language === language || !bySlug.has(article.slug)) {
+      bySlug.set(article.slug, article);
+    }
+  }
+  return [...bySlug.values()].sort(byNewest);
+}
 
 /** Normalize the categories list from `_categories.md` frontmatter. */
 export function normalizeCategories(
@@ -122,6 +150,7 @@ export function buildArticle(
   raw: string,
   categories: RzCategory[],
   baseURL = "/",
+  language: AppLocale = "fa",
 ): BuildResult {
   const warnings: string[] = [];
   const fm: FrontmatterResult = splitFrontmatter(raw);
@@ -180,6 +209,7 @@ export function buildArticle(
   return {
     article: {
       slug,
+      language,
       title,
       description: asString(data.description).trim(),
       date,

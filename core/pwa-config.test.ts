@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { listArticles } from "./Magazine/sitemap";
+import { articlePath } from "./Magazine/articles";
 
 /**
  * Guard for the wiring bug behind "https://telepatty.ir/sitemap.xml is missing and
@@ -188,7 +189,7 @@ describe("the internal app screens stay out of the sitemap", () => {
       const articles = listArticles(join(process.cwd(), "content/Magazine"));
       for (const a of articles)
         expect(locs, a.slug).toContain(
-          `https://telepatty.ir/Magazine/${a.slug}`,
+          `https://telepatty.ir${articlePath(a.slug, a.language)}`,
         );
       expect(locs.length).toBe(4 + articles.length);
     },

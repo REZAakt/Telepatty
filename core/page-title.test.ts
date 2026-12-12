@@ -78,7 +78,7 @@ describe("every page titles the browser tab (grep guard)", () => {
       "utf8",
     );
     expect(src).toMatch(/title:\s*a\.title/);
-    expect(src).toMatch(/if \(!a\) return \{ title: pageTitle\(/);
+    expect(src).toMatch(/if \(!a\) return \{\s*title: pageTitle\(/);
     expect(src).not.toMatch(/title:\s*['"`][^'"`]*Magazine-(welcome|update)/);
   });
 

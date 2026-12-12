@@ -29,7 +29,7 @@ const meta = computed(() => {
     v-if="prompt.state.open && meta"
     role="dialog"
     aria-live="polite"
-    class="fixed inset-x-3 bottom-20 md:inset-x-auto md:end-4 md:bottom-4 z-40 max-w-sm tp-panel p-3 flex flex-col gap-2 shadow-lg"
+    class="fixed inset-x-3 bottom-(--tp-mobile-nav-offset) md:inset-x-auto md:end-4 md:bottom-4 z-40 max-w-sm tp-panel p-3 flex flex-col gap-2 shadow-lg"
   >
     <div class="flex items-start gap-2 min-w-0">
       <UIcon :name="meta.icon" class="text-xl text-primary shrink-0 mt-0.5" />

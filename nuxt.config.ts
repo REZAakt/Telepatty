@@ -20,6 +20,8 @@ import {
   resolveOgImage,
 } from "./core/Magazine/seo";
 import {
+  articleFile,
+  articlePath,
   buildArticle,
   byNewest,
   normalizeCategories,
@@ -87,6 +89,8 @@ try {
   /* no content dir yet — skip quietly */
 }
 const MagazineArticleRoutes = articleRoutes(MagazineArticles);
+const publishedMagazineRoutes = new Set(MagazineArticles.map((a) => articlePath(a.slug, a.language)));
+const missingMagazineRoutes = MagazineArticleRoutes.filter((path) => !publishedMagazineRoutes.has(path));
 
 /* robots.txt stays ours (@nuxtjs/robots is not installed) and must advertise the
  * sitemap on the SAME origin the module builds its URLs from. */
@@ -117,7 +121,7 @@ function loadMagazineSeoArticles(): RzArticle[] {
     const raws = new Map<string, string>();
     for (const f of files) {
       raws.set(
-        f.replace(/\.md$/, ""),
+        f,
         readFileSync(
           new URL(`./content/Magazine/${f}`, import.meta.url),
           "utf8",
@@ -125,15 +129,17 @@ function loadMagazineSeoArticles(): RzArticle[] {
       );
     }
     const categories = normalizeCategories(
-      splitFrontmatter(raws.get("_categories") ?? "").data,
+      splitFrontmatter(raws.get("_categories.md") ?? "").data,
     );
-    for (const [slug, raw] of raws) {
-      if (slug.startsWith("_")) continue;
+    for (const [name, raw] of raws) {
+      const file = articleFile(name);
+      if (!file) continue;
       const { article, warnings } = buildArticle(
-        slug,
+        file.slug,
         raw,
         categories,
         baseURL,
+        file.language,
       );
       for (const w of warnings) console.warn(w);
       if (article) list.push(article);
@@ -428,6 +434,7 @@ export default defineNuxtConfig({
       "/lock/**",
       "/onboarding",
       "/onboarding/**",
+      ...missingMagazineRoutes,
     ],
     urls: () => sitemapUrls(MagazineArticles, { origin: siteOrigin, baseURL }),
   },
@@ -511,13 +518,20 @@ export default defineNuxtConfig({
       // is the buffer-backed property nitro actually persists.
       nitro.hooks.hook("prerender:generate", (route) => {
         if (typeof route.contents !== "string") return;
-        const m = /\/Magazine(\/([^/?#]+))?(?:$|[?#])/.exec(route.route);
+        const m = /\/Magazine(?:\/(?:en\/)?([^/?#]+))?\/?$/.exec(route.route);
         if (!m) return;
-        if (m[2]) {
-          const article = loadMagazineSeoArticles().find(
-            (a) => a.slug === m[2],
-          );
-          if (!article) return;
+        if (m[1]) {
+          const articles = loadMagazineSeoArticles();
+          const path = m[0].replace(/\/$/, "");
+          const article = articles.find((a) => articlePath(a.slug, a.language) === path);
+          if (!article) {
+            route.contents = injectIntoShell(
+              route.contents,
+              `${listHeadHtml({ origin: siteOrigin, baseURL })}\n<meta name="robots" content="noindex">`,
+              "",
+            );
+            return;
+          }
           // build-time warning when og:image falls back (SVG/WebP/missing cover)
           const image = resolveOgImage(article, {
             origin: siteOrigin,
@@ -531,6 +545,7 @@ export default defineNuxtConfig({
               origin: siteOrigin,
               baseURL,
               exists: MagazineCoverExists,
+              translated: articles.some((a) => a.slug === article.slug && a.language !== article.language),
             }),
             articleBodyHtml(article),
           );

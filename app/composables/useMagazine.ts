@@ -12,13 +12,16 @@
  * composable only wires the glob, the shared cache and the console warnings.
  */
 import {
+  articleFile,
+  articlesForLanguage,
   buildArticle,
-  byNewest,
   normalizeCategories,
   type RzArticle,
   type RzCategory,
 } from "~~/core/Magazine/articles";
 import { splitFrontmatter } from "~~/core/Magazine/frontmatter";
+import type { AppLocale } from "~~/core/prefs";
+import type { MaybeRefOrGetter } from "vue";
 
 /** build-time glob: relative to this file → <project>/content/Magazine/*.md */
 const modules = import.meta.glob("../../content/Magazine/*.md", {
@@ -28,17 +31,12 @@ const modules = import.meta.glob("../../content/Magazine/*.md", {
 
 export interface MagazineData {
   categories: RzCategory[];
-  /** sorted newest-first, drafts excluded */
+  /** All published language variants. */
   articles: RzArticle[];
 }
 
 let cache: MagazineData | null = null;
 let pending: Promise<MagazineData> | null = null;
-
-function slugOf(path: string): string {
-  const base = path.split("/").pop() ?? path;
-  return base.replace(/\.md$/, "");
-}
 
 async function load(baseURL: string): Promise<MagazineData> {
   // categories file first (underscore = not an article)
@@ -48,7 +46,7 @@ async function load(baseURL: string): Promise<MagazineData> {
     ),
   );
   const categoriesSource = rawEntries.find(
-    ([path]) => slugOf(path) === "_categories",
+    ([path]) => path.endsWith("/_categories.md"),
   );
   const categories = normalizeCategories(
     splitFrontmatter(categoriesSource?.[1] ?? "").data,
@@ -56,18 +54,20 @@ async function load(baseURL: string): Promise<MagazineData> {
 
   const articles: RzArticle[] = [];
   for (const [path, raw] of rawEntries) {
-    const slug = slugOf(path);
-    if (slug === "_categories" || slug.startsWith("_")) continue; // internal files
-    const { article, warnings } = buildArticle(slug, raw, categories, baseURL);
+    const file = articleFile(path);
+    if (!file) continue;
+    const { article, warnings } = buildArticle(file.slug, raw, categories, baseURL, file.language);
     for (const w of warnings) console.warn(w);
     if (article) articles.push(article);
   }
-  articles.sort(byNewest);
   return { categories, articles };
 }
 
 /** Shared loader: parses once per session, awaited by both magazine pages. */
-export function useMagazine() {
+export function useMagazine(preferredLanguage?: MaybeRefOrGetter<AppLocale>) {
+  const settings = useSettingsStore();
+  const baseURL = useRuntimeConfig().app.baseURL || "/";
+  const language = computed(() => toValue(preferredLanguage) ?? settings.language);
   const data = ref<MagazineData | null>(cache);
   const loading = ref(!cache);
 
@@ -77,7 +77,6 @@ export function useMagazine() {
       loading.value = false;
       return;
     }
-    const baseURL = useRuntimeConfig().app.baseURL || "/";
     pending ??= load(baseURL).then((res) => {
       cache = res;
       return res;
@@ -89,11 +88,11 @@ export function useMagazine() {
   });
 
   const categories = computed(() => data.value?.categories ?? []);
-  const articles = computed(() => data.value?.articles ?? []);
+  const articles = computed(() => articlesForLanguage(data.value?.articles ?? [], language.value));
   /** the 5 newest articles (sidebar on wide screens) */
   const newest = computed(() => articles.value.slice(0, 5));
-  const findArticle = (slug: string): RzArticle | undefined =>
-    articles.value.find((a) => a.slug === slug);
+  const findArticle = (slug: string, locale: AppLocale): RzArticle | undefined =>
+    data.value?.articles.find((a) => a.slug === slug && a.language === locale);
   /** neighbours by date for prev/next navigation */
   const neighbours = (slug: string): { prev?: RzArticle; next?: RzArticle } => {
     const i = articles.value.findIndex((a) => a.slug === slug);

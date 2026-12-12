@@ -1,7 +1,11 @@
 <script setup lang="ts">
+import { articlePath, otherArticleLanguage } from "~~/core/Magazine/articles";
 import { parseAdBlock } from "~~/core/Magazine/directives";
 import { resolveMediaUrl } from "~~/core/Magazine/media";
 import { pageTitle } from "~~/core/page-title";
+import type { AppLocale } from "~~/core/prefs";
+
+definePageMeta({ path: "/Magazine/:edition(en)?/:slug" });
 
 /**
  * Magazine article page (layout inspired by news sites, themed by Telepatty):
@@ -21,10 +25,12 @@ const settings = useSettingsStore();
 const toast = useToast();
 const baseURL = useRuntimeConfig().app.baseURL || "/";
 
-const rz = useMagazine();
-
 const slug = computed(() => String(route.params.slug ?? ""));
-const article = computed(() => rz.findArticle(slug.value));
+const language = computed<AppLocale>(() => String(route.params.edition ?? "").toLowerCase() === "en" ? "en" : "fa");
+const rz = useMagazine(language);
+const article = computed(() => rz.findArticle(slug.value, language.value));
+const alternate = computed(() => rz.findArticle(slug.value, otherArticleLanguage(language.value)));
+const alternateLabel = computed(() => t(language.value === "fa" ? "Magazine.readEnglish" : "Magazine.readPersian"));
 const category = computed(() =>
   article.value?.categoryId
     ? rz.categories.value.find((c) => c.id === article.value!.categoryId)
@@ -84,7 +90,8 @@ onBeforeUnmount(() => {
 
 /* --------------------------------- share --------------------------------- */
 const origin = typeof window !== "undefined" ? window.location.origin : "";
-const shareUrl = computed(() => `${origin}${baseURL}Magazine/${slug.value}`);
+const urlFor = (locale: AppLocale) => `${origin}${baseURL.replace(/\/$/, "")}${articlePath(slug.value, locale)}`;
+const shareUrl = computed(() => urlFor(language.value));
 async function share(): Promise<void> {
   if (!article.value) return;
   const payload = {
@@ -110,7 +117,10 @@ const absoluteCover = computed(() =>
    Telepatty»), i.e. the same head the list page and the build-time SEO tag ship */
 useHead(() => {
   const a = article.value;
-  if (!a) return { title: pageTitle(t("Magazine.title"), t("app.name")) };
+  if (!a) return {
+    title: pageTitle(t("Magazine.title"), t("app.name")),
+    meta: alternate.value ? [{ name: "robots", content: "noindex" }] : [],
+  };
   return {
     title: a.title,
     meta: [
@@ -118,6 +128,7 @@ useHead(() => {
       { property: "og:title", content: a.title },
       { property: "og:description", content: a.description || a.title },
       { property: "og:type", content: "article" },
+      { property: "og:locale", content: a.language === "fa" ? "fa_IR" : "en_US" },
       { property: "og:url", content: shareUrl.value },
       ...(absoluteCover.value
         ? [{ property: "og:image", content: absoluteCover.value }]
@@ -132,14 +143,19 @@ useHead(() => {
         ? [{ name: "twitter:image", content: absoluteCover.value }]
         : []),
     ],
-    link: [{ rel: "canonical", href: shareUrl.value }],
+    link: [
+      { rel: "canonical", href: `${shareUrl.value}/` },
+      ...(alternate.value ? [a.language, alternate.value.language].map((locale) => ({
+        rel: "alternate" as const, hreflang: locale, href: `${urlFor(locale)}/`,
+      })) : []),
+    ],
   };
 });
 
 /* unknown slug once loaded → back to the list */
-watch(rz.loading, (isLoading) => {
-  if (!isLoading && !article.value) void router.replace("/Magazine");
-});
+watch([rz.loading, article, alternate], ([isLoading, current, other]) => {
+  if (!isLoading && !current && !other) void router.replace("/Magazine");
+}, { immediate: true });
 </script>
 
 <template>
@@ -162,6 +178,20 @@ watch(rz.loading, (isLoading) => {
         <div class="tp-panel h-40 animate-pulse" />
       </div>
 
+      <section v-else-if="!article && alternate" class="tp-panel max-w-xl mx-auto p-4 flex flex-col gap-3">
+        <h1 class="text-xl font-bold" :lang="alternate.language" :dir="alternate.language === 'fa' ? 'rtl' : 'ltr'">
+          {{ alternate.title }}
+        </h1>
+        <p class="text-sm text-muted">{{ t(language === 'fa' ? 'Magazine.noPersian' : 'Magazine.noEnglish') }}</p>
+        <UButton
+          :to="articlePath(alternate.slug, alternate.language)"
+          :hreflang="alternate.language"
+          :label="alternateLabel"
+          class="w-fit"
+        />
+        <NuxtLink to="/Magazine" class="text-sm text-muted underline w-fit">{{ t('Magazine.backToList') }}</NuxtLink>
+      </section>
+
       <div v-else-if="article" class="flex gap-6 items-start">
         <article class="flex-1 min-w-0 max-w-3xl flex flex-col gap-4">
           <!-- back -->
@@ -174,7 +204,7 @@ watch(rz.loading, (isLoading) => {
           </NuxtLink>
 
           <!-- title first, then metadata -->
-          <h1 class="text-2xl font-bold leading-tight">{{ article.title }}</h1>
+          <h1 class="text-2xl font-bold leading-tight" :lang="language" :dir="language === 'fa' ? 'rtl' : 'ltr'">{{ article.title }}</h1>
 
           <div
             class="flex flex-wrap items-center gap-x-3 gap-y-1 tp-mono text-[11px] text-dimmed"
@@ -192,6 +222,12 @@ watch(rz.loading, (isLoading) => {
             <span v-if="article.author">{{
               t("Magazine.byAuthor", { name: article.author })
             }}</span>
+            <NuxtLink
+              v-if="alternate"
+              :to="articlePath(alternate.slug, alternate.language)"
+              :hreflang="alternate.language"
+              class="text-primary underline underline-offset-2"
+            >{{ alternateLabel }}</NuxtLink>
             <UButton
               size="xs"
               variant="ghost"
@@ -216,7 +252,9 @@ watch(rz.loading, (isLoading) => {
           </div>
 
           <!-- body blocks -->
-          <RzBlocks :blocks="article.blocks" />
+          <div :lang="language" :dir="language === 'fa' ? 'rtl' : 'ltr'">
+            <RzBlocks :blocks="article.blocks" />
+          </div>
 
           <!-- tags -->
           <div v-if="article.tags.length" class="flex flex-wrap gap-1.5 pt-1">
@@ -247,6 +285,7 @@ watch(rz.loading, (isLoading) => {
                 v-for="a in relatedList"
                 :key="a.slug"
                 :article="a"
+                :language="language"
                 :category="
                   rz.categories.value.find((c) => c.id === a.categoryId)
                 "
@@ -258,7 +297,7 @@ watch(rz.loading, (isLoading) => {
           <nav class="flex gap-2 pt-4 border-t border-(--tp-border)">
             <NuxtLink
               v-if="nav.prev"
-              :to="`/Magazine/${nav.prev.slug}`"
+              :to="articlePath(nav.prev.slug, language)"
               class="tp-panel p-2 flex-1 min-w-0 flex flex-col hover:border-(--tp-accent)/60 transition-colors"
             >
               <span
@@ -267,13 +306,13 @@ watch(rz.loading, (isLoading) => {
                   t("Magazine.prev")
                 }}</span
               >
-              <span class="text-xs font-medium truncate">{{
+              <span class="text-xs font-medium truncate" :lang="nav.prev.language" dir="auto">{{
                 nav.prev.title
               }}</span>
             </NuxtLink>
             <NuxtLink
               v-if="nav.next"
-              :to="`/Magazine/${nav.next.slug}`"
+              :to="articlePath(nav.next.slug, language)"
               class="tp-panel p-2 flex-1 min-w-0 flex flex-col items-end text-end hover:border-(--tp-accent)/60 transition-colors"
             >
               <span
@@ -281,7 +320,7 @@ watch(rz.loading, (isLoading) => {
                 >{{ t("Magazine.next")
                 }}<UIcon name="i-lucide-arrow-right" class="rtl:rotate-180"
               /></span>
-              <span class="text-xs font-medium truncate">{{
+              <span class="text-xs font-medium truncate" :lang="nav.next.language" dir="auto">{{
                 nav.next.title
               }}</span>
             </NuxtLink>
@@ -298,7 +337,7 @@ watch(rz.loading, (isLoading) => {
           <NuxtLink
             v-for="a in rz.newest.value"
             :key="a.slug"
-            :to="`/Magazine/${a.slug}`"
+            :to="articlePath(a.slug, language)"
             class="tp-panel p-2 flex gap-2 items-center hover:border-(--tp-accent)/60 transition-colors"
             :class="a.slug === article.slug ? 'border-(--tp-accent)/60' : ''"
           >
@@ -315,7 +354,7 @@ watch(rz.loading, (isLoading) => {
               />
             </div>
             <div class="min-w-0">
-              <p class="text-xs font-medium leading-snug line-clamp-2">
+              <p class="text-xs font-medium leading-snug line-clamp-2" :lang="a.language" dir="auto">
                 {{ a.title }}
               </p>
               <p class="tp-mono text-[10px] text-dimmed">

@@ -4,6 +4,7 @@
     "tagline": "Serverless encrypted messenger"
   },
   "nav": {
+    "primary": "Main navigation",
     "chats": "Chats",
     "friends": "Friends",
     "settings": "Settings",
@@ -478,6 +479,10 @@
     "prev": "Previous",
     "next": "Next",
     "notFound": "Article not found.",
+    "noEnglish": "Sorry, this article isn’t available in English yet.",
+    "noPersian": "Sorry, this article isn’t available in Persian yet.",
+    "readEnglish": "Read in English",
+    "readPersian": "Read in Persian",
     "missingMedia": "Missing file: {name}",
     "uncategorized": "General",
     "source": "Source"

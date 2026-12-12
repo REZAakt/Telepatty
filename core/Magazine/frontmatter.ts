@@ -28,7 +28,7 @@ const DASH = /^-\s+(.*)$/;
 
 /** Split off a leading `--- … ---` frontmatter block (empty meta when absent). */
 export function splitFrontmatter(raw: string): FrontmatterResult {
-  const text = String(raw ?? "").replace(/\r\n/g, "\n");
+  const text = String(raw ?? "").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
   if (!text.startsWith("---")) return { data: {}, body: text };
   const end = text.slice(3).search(/^---\s*$/m);
   if (end < 0) return { data: {}, body: text };

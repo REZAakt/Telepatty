@@ -36,10 +36,7 @@ export const useIdentityStore = defineStore('identity', {
       this.sessionExpiresAt = row.sessionExpiresAt ?? 0
       this.exists = true
       if (row.lock) {
-        // locked until user unlocks; also re-lock when session expired
-        const now = Date.now()
-        if (row.sessionExpiresAt && row.sessionExpiresAt < now) this.locked = true
-        else this.locked = true // start locked every launch when lock is enabled
+        this.locked = true // start locked every launch when lock is enabled
       } else {
         this.skHex = row.sk
         this.locked = false
@@ -103,10 +100,10 @@ export const useIdentityStore = defineStore('identity', {
       if (!row?.lock) return false
       const sk = await decryptSk(row.lock, pass)
       if (!sk) return false
-      const now = Date.now()
-      this.sessionExpiresAt = sessionExpiry(now, useSettingsStore().sessionDays)
+      const sessionExpiresAt = sessionExpiry(Date.now(), useSettingsStore().sessionDays)
 
-      await db.identity.put({ ...row, sk: '', sessionExpiresAt: this.sessionExpiresAt })
+      await db.identity.put({ ...row, sk: '', sessionExpiresAt })
+      this.sessionExpiresAt = sessionExpiresAt
       this.skHex = sk
       this.locked = false
       return true
@@ -115,17 +112,20 @@ export const useIdentityStore = defineStore('identity', {
     async setLock(pass: string): Promise<void> {
       const db = getDb()
       const row = await db.identity.get('me')
-      if (!row) return
+      if (!row || !this.skHex) return
       const lock = await encryptSk(this.skHex, pass)
-      await db.identity.put({ ...row, sk: '', lock, sessionExpiresAt: sessionExpiry(Date.now()) })
+      const sessionExpiresAt = sessionExpiry(Date.now(), useSettingsStore().sessionDays)
+      await db.identity.put({ ...row, sk: '', lock, sessionExpiresAt })
+      this.sessionExpiresAt = sessionExpiresAt
       this.hasLock = true
     },
 
     async removeLock(): Promise<void> {
       const db = getDb()
       const row = await db.identity.get('me')
-      if (!row) return
-      await db.identity.put({ ...row, lock: undefined, sessionExpiresAt: undefined })
+      if (!row || !this.skHex) return
+      await db.identity.put({ ...row, sk: this.skHex, lock: undefined, sessionExpiresAt: undefined })
+      this.sessionExpiresAt = 0
       this.hasLock = false
     },
 

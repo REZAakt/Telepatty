@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { RzCategory } from "~~/core/Magazine/articles";
+import { articlePath, type RzCategory } from "~~/core/Magazine/articles";
 import { pageTitle } from "~~/core/page-title";
 
 /**
@@ -131,6 +131,7 @@ useHead(() => ({
             :key="a.slug"
             :article="a"
             :category="categoryOf(a.categoryId)"
+            :language="settings.language"
           />
         </div>
 
@@ -144,7 +145,7 @@ useHead(() => ({
           <NuxtLink
             v-for="a in newest"
             :key="a.slug"
-            :to="`/Magazine/${a.slug}`"
+            :to="articlePath(a.slug, settings.language)"
             class="tp-panel p-2 flex gap-2 items-center hover:border-(--tp-accent)/60 transition-colors"
           >
             <div
@@ -160,7 +161,7 @@ useHead(() => ({
               />
             </div>
             <div class="min-w-0">
-              <p class="text-xs font-medium leading-snug line-clamp-2">
+              <p class="text-xs font-medium leading-snug line-clamp-2" :lang="a.language" :dir="a.language === 'fa' ? 'rtl' : 'ltr'">
                 {{ a.title }}
               </p>
               <p class="tp-mono text-[10px] text-dimmed">

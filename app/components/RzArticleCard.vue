@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { RzArticle, RzCategory } from "~~/core/Magazine/articles";
+import { articlePath, type RzArticle, type RzCategory } from "~~/core/Magazine/articles";
+import type { AppLocale } from "~~/core/prefs";
 
 /**
  * Magazine article card: cover (fixed aspect, no layout shift), title,
@@ -7,7 +8,7 @@ import type { RzArticle, RzCategory } from "~~/core/Magazine/articles";
  * useFormat). Reading time deliberately lives on the article page only — the
  * list stays scannable.
  */
-const props = defineProps<{ article: RzArticle; category?: RzCategory }>();
+const props = defineProps<{ article: RzArticle; category?: RzCategory; language: AppLocale }>();
 const fmt = useFormat();
 const settings = useSettingsStore();
 
@@ -20,7 +21,7 @@ const chipStyle = computed(() =>
 
 <template>
   <NuxtLink
-    :to="`/Magazine/${article.slug}`"
+    :to="articlePath(article.slug, language)"
     class="tp-panel overflow-hidden flex flex-col gap-2 hover:border-(--tp-accent)/60 transition-colors"
   >
     <div class="relative aspect-[16/9] bg-(--tp-panel)">
@@ -48,10 +49,10 @@ const chipStyle = computed(() =>
         >
         <span class="text-dimmed">{{ fmt.date(article.date) }}</span>
       </div>
-      <h3 class="font-bold text-sm leading-snug line-clamp-2">
+      <h3 class="font-bold text-sm leading-snug line-clamp-2" :lang="article.language" :dir="article.language === 'fa' ? 'rtl' : 'ltr'">
         {{ article.title }}
       </h3>
-      <p v-if="article.description" class="text-xs text-dimmed line-clamp-2">
+      <p v-if="article.description" class="text-xs text-dimmed line-clamp-2" :lang="article.language" :dir="article.language === 'fa' ? 'rtl' : 'ltr'">
         {{ article.description }}
       </p>
     </div>

@@ -19,10 +19,10 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { splitFrontmatter } from "./frontmatter";
+import { articleFile, articlePath, type RzArticle } from "./articles";
 
 /** One published article, as far as the sitemap cares. */
-export interface SitemapArticle {
-  slug: string;
+export interface SitemapArticle extends Pick<RzArticle, "slug" | "language"> {
   /** `YYYY-MM-DD` from the frontmatter — `''` when the file has no usable date. */
   lastmod: string;
 }
@@ -55,23 +55,24 @@ export function listArticles(contentDir: string): SitemapArticle[] {
   for (const file of readdirSync(contentDir)
     .filter((f) => f.endsWith(".md"))
     .sort()) {
-    if (file.startsWith("_")) continue; // `_categories.md` and friends are not articles
+    const variant = articleFile(file);
+    if (!variant) continue;
     const { data } = splitFrontmatter(
       readFileSync(join(contentDir, file), "utf8"),
     );
     if (isDraft(data)) continue;
     if (!String(data.title ?? "").trim()) continue; // no title → the app skips it too
     articles.push({
-      slug: file.replace(/\.md$/, ""),
+      ...variant,
       lastmod: normaliseLastmod(data.updated ?? data.updatedAt ?? data.date),
     });
   }
   return articles;
 }
 
-/** `/Magazine/<slug>` per article — the routes Nitro must prerender (200, not 404). */
+/** Include both routes so a missing translation can show its fallback on a direct visit. */
 export function articleRoutes(articles: SitemapArticle[]): string[] {
-  return articles.map((a) => `/Magazine/${a.slug}`);
+  return [...new Set(articles.flatMap(({ slug }) => [articlePath(slug, "fa"), articlePath(slug, "en")]))];
 }
 
 /** `'/'`, `'/x/'`, `''` and `undefined` → `''` (root) or `'/x'` (normalised base). */
@@ -88,7 +89,7 @@ export function sitemapUrls(
 ): SitemapUrlEntry[] {
   const base = `${String(options.origin).replace(/\/+$/, "")}${basePath(options.baseURL)}`;
   return articles.map((a) => {
-    const loc = `${base}/Magazine/${a.slug}`;
+    const loc = `${base}${articlePath(a.slug, a.language)}`;
     return a.lastmod ? { loc, lastmod: a.lastmod } : { loc };
   });
 }

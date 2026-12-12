@@ -18,7 +18,7 @@
  * EVERYTHING that goes into an attribute or element is escaped here — article
  * frontmatter is author input.
  */
-import type { RzArticle } from "./articles";
+import { articlePath, otherArticleLanguage, type RzArticle } from "./articles";
 
 export interface SeoOriginOptions {
   /** absolute origin, e.g. https://telepatty.ir (no trailing slash) */
@@ -109,16 +109,16 @@ function publishedTime(article: Pick<RzArticle, "date" | "dateText">): string {
 }
 
 function canonicalFor(
-  article: Pick<RzArticle, "slug">,
+  article: Pick<RzArticle, "slug" | "language">,
   opts: SeoOriginOptions,
 ): string {
-  return `${opts.origin}${opts.baseURL}Magazine/${article.slug}/`;
+  return `${opts.origin}${opts.baseURL.replace(/\/$/, "")}${articlePath(article.slug, article.language)}/`;
 }
 
 /** The <head> tags for one article. Values are escaped; never raw frontmatter. */
 export function articleHeadHtml(
   article: RzArticle,
-  opts: SeoOriginOptions & { exists?: (p: string) => boolean },
+  opts: SeoOriginOptions & { exists?: (p: string) => boolean; translated?: boolean },
 ): string {
   const title = article.title;
   const description = article.description || title;
@@ -130,10 +130,16 @@ export function articleHeadHtml(
     `    <title>${escapeHtml(title)}</title>`,
     meta(`name="description" content="${escapeHtml(description)}"`),
     `    <link rel="canonical" href="${escapeHtml(canonical)}">`,
+    ...(opts.translated
+      ? [article.language, otherArticleLanguage(article.language)].map((language) =>
+          `    <link rel="alternate" hreflang="${language}" href="${escapeHtml(canonicalFor({ slug: article.slug, language }, opts))}">`,
+        )
+      : []),
     meta(`property="og:site_name" content="Telepatty"`),
     meta(`property="og:title" content="${escapeHtml(title)}"`),
     meta(`property="og:description" content="${escapeHtml(description)}"`),
     meta(`property="og:type" content="article"`),
+    meta(`property="og:locale" content="${article.language === 'fa' ? 'fa_IR' : 'en_US'}"`),
     meta(`property="og:url" content="${escapeHtml(canonical)}"`),
     meta(`property="og:image" content="${escapeHtml(image.url)}"`),
     meta(
@@ -261,7 +267,7 @@ export function articleBodyHtml(article: RzArticle): string {
     );
   }
   return [
-    '<div id="tp-rz-seo" style="max-width:44rem;margin:0 auto;padding:1.5rem;font-family:system-ui,-apple-system,\'Segoe UI\',sans-serif;line-height:1.7">',
+    `<div id="tp-rz-seo" lang="${article.language}" dir="${article.language === 'fa' ? 'rtl' : 'ltr'}" style="max-width:44rem;margin:0 auto;padding:1.5rem;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;line-height:1.7">`,
     ...out,
     "</div>",
   ].join("\n");
@@ -275,6 +281,8 @@ const SHELL_HEAD_NOISE: RegExp[] = [
   /<meta[^>]+property=["']og:[^>]*>/gi,
   /<meta[^>]+name=["']twitter:[^>]*>/gi,
   /<link[^>]+rel=["']canonical["'][^>]*>/i,
+  /<link[^>]+rel=["']alternate["'][^>]+hreflang=["'][^>]+>/gi,
+  /<meta[^>]+name=["']robots["'][^>]*>/i,
   /<meta[^>]+property=["']article:[^>]*>/gi,
   // a previous injection pass (keeps the script idempotent)
   /<div id=["']tp-rz-seo["'][^>]*>[\s\S]*?<\/div>/g,

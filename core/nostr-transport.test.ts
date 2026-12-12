@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest'
-import { isLiveReceive } from './nostr-transport'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { SimplePool, type VerifiedEvent } from 'nostr-tools'
+import type { SubscribeManyParams } from 'nostr-tools/abstract-pool'
+import { FakeClock } from './clock'
+import { generateIdentity, sealEnvelope } from './crypto'
+import { PROTOCOL_VERSION } from './protocol'
+import { isLiveReceive, NostrTransport } from './nostr-transport'
 
 /**
  * Regression tests for "the app rings/toasts for messages that arrived hours
@@ -37,5 +42,94 @@ describe('isLiveReceive', () => {
 
   it('is false when the transport never opened a connection window', () => {
     expect(isLiveReceive(T0, 0, 0)).toBe(false)
+  })
+})
+
+describe('relay recovery', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  function transportWithRelays(relays: string[]) {
+    vi.useFakeTimers()
+    const sockets = new Map<string, boolean>()
+    const subscriptions: { url: string; callbacks: SubscribeManyParams; close: ReturnType<typeof vi.fn> }[] = []
+    vi.spyOn(SimplePool.prototype, 'listConnectionStatus').mockReturnValue(sockets)
+    vi.spyOn(SimplePool.prototype, 'subscribeMany').mockImplementation(([url], _filter, callbacks) => {
+      const close = vi.fn()
+      subscriptions.push({ url: url!, callbacks, close })
+      return { close }
+    })
+    const identity = generateIdentity()
+    const transport = new NostrTransport({ relays, identity, clock: new FakeClock(), minAccepts: 1 })
+    return { transport, identity, sockets, subscriptions }
+  }
+
+  it('redials and subscribes after the initial handshake fails without a focus or online event', () => {
+    const url = 'wss://relay.example/'
+    const { transport, sockets, subscriptions } = transportWithRelays([url])
+    transport.connect()
+    expect(transport.status()).toBe('connecting')
+    subscriptions[0]!.callbacks.onclose?.([{ url, reason: 'handshake failed' }])
+
+    vi.advanceTimersByTime(12_000)
+    expect(transport.status()).toBe('disconnected')
+    expect(subscriptions).toHaveLength(2)
+    sockets.set(url, true)
+    subscriptions[1]!.callbacks.oneose?.()
+    expect(transport.status()).toBe('connected')
+    transport.stop()
+
+    subscriptions[1]!.callbacks.oneose?.()
+    vi.advanceTimersByTime(30_000)
+    expect(transport.status()).toBe('disconnected')
+    expect(subscriptions).toHaveLength(2)
+  })
+
+  it('retries a missing relay while preserving the working subscription', () => {
+    const up = 'wss://up.example/'
+    const down = 'wss://down.example/'
+    const { transport, sockets, subscriptions } = transportWithRelays([up, down])
+    transport.connect()
+    sockets.set(up, true)
+    const [working, failed] = subscriptions
+    working!.callbacks.oneose?.()
+    failed!.callbacks.onclose?.([{ url: down, reason: 'handshake failed' }])
+
+    vi.advanceTimersByTime(20_000)
+    expect(subscriptions.map((sub) => sub.url)).toEqual([up, down, down])
+    expect(working!.close).not.toHaveBeenCalled()
+    expect(transport.status()).toBe('connected')
+    transport.stop()
+  })
+
+  it('treats a recovered relay’s mailbox as history while another relay is live', async () => {
+    const up = 'wss://up.example/'
+    const down = 'wss://down.example/'
+    const { transport, identity, sockets, subscriptions } = transportWithRelays([up, down])
+    const sender = generateIdentity()
+    const wrap = sealEnvelope({
+      id: '0190aaaa-bbbb-7ccc-8ddd-eeeeffff0001',
+      v: PROTOCOL_VERSION,
+      type: 'chat',
+      from: sender.pk,
+      to: identity.pk,
+      ts: Date.now(),
+      lamport: 1,
+      body: 'Stored message',
+    }, sender, identity.pk)
+    const onReceive = vi.fn()
+    transport.onReceive(onReceive)
+    transport.connect()
+    sockets.set(up, true)
+    subscriptions[0]!.callbacks.oneose?.()
+    subscriptions[1]!.callbacks.onclose?.([{ url: down, reason: 'handshake failed' }])
+    vi.advanceTimersByTime(20_000)
+
+    subscriptions[2]!.callbacks.onevent?.(wrap as VerifiedEvent)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(onReceive).toHaveBeenCalledWith(expect.objectContaining({ body: 'Stored message' }), { live: false })
+    transport.stop()
   })
 })
