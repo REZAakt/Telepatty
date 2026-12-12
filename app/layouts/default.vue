@@ -12,6 +12,7 @@ const identity = useIdentityStore();
 const chats = useChatsStore();
 const { t } = useI18n();
 const install = useInstall();
+const permissionPrompt = usePermissionPrompt();
 const router = useRouter();
 const appVersion = useRuntimeConfig().public.appVersion as string;
 const appIcon = useAppIcon();
@@ -122,31 +123,9 @@ watch([() => route.fullPath, () => chats.openChatId, () => identity.ready], ([pa
   }
 });
 
-watch(
-  () => ui.updateReady,
-  (ready) => {
-    if (!ready) return
-    // a system alert (distinct from the message in/out tones)
-    void useSounds().playAlert()
-    toast.add({
-      title: t('update.banner'),
-      description: t('notifications.updateBody'),
-      onClick: (item) => {
-        toast.remove(item.id)
-        void router.push('/settings/install')
-      },
-      color: 'primary',
-      actions: [
-        // single update path: useInstall holds the updater UpdateWatcher registered
-        { label: t('update.now'), onClick: () => void install.applyUpdate() },
-        { label: t('update.dismiss'), onClick: () => void 0 },
-      ],
-    })
-  },
-)
-
 const inChat = computed(() => route.path.startsWith("/chat/"));
 const inChatWorkspace = computed(() => route.path === "/" || inChat.value);
+const onboarding = computed(() => route.path.replace(/\/$/, "") === "/onboarding");
 const inAccountFlow = computed(() => ["/onboarding", "/lock"].includes(route.path.replace(/\/$/, "")));
 const currentNav = (to: string) => {
   if (route.path === to || route.path === `${to}/`) return "page";
@@ -162,7 +141,8 @@ const currentNav = (to: string) => {
   >
     <!-- header -->
     <header
-      class="sticky top-0 z-30 tp-panel border-x-0 border-t-0 rounded-none flex items-center gap-2 px-3 h-13 shrink-0"
+      v-if="!onboarding"
+      class="sticky top-0 z-30 tp-panel border-x-0 border-t-0 rounded-none flex items-center gap-1.5 px-2 sm:gap-2 sm:px-3 min-h-13 shrink-0 flex-wrap py-1"
     >
       <UButton
         :icon="
@@ -186,7 +166,7 @@ const currentNav = (to: string) => {
           height="24"
           class="size-6 shrink-0"
         />
-        <span>Telepatty</span>
+        <span :class="{ 'max-[380px]:text-xs': ui.updateReady || ui.updateState !== 'idle' }">Telepatty</span>
       </NuxtLink>
       <UBadge v-if="!inAccountFlow" :color="connColor" variant="subtle" size="sm" class="tp-mono" role="status">
         {{ connLabel }}
@@ -215,6 +195,7 @@ const currentNav = (to: string) => {
         :aria-label="t('lock.title')"
         @click="lockApp"
       />
+      <UpdateAction compact />
       <NuxtLink to="/settings" class="relative"
         ><UButton
           icon="i-lucide-settings"
@@ -229,6 +210,7 @@ const currentNav = (to: string) => {
     <div class="flex flex-1 min-h-0">
       <!-- desktop sidebar (collapsible + drag-resizable like Telegram) -->
       <nav
+        v-if="!inAccountFlow"
         v-show="sidebarOpen"
         class="hidden md:flex shrink-0 relative flex-col gap-1 p-3 border-e border-(--tp-border)"
         :style="{ width: `${sidebarWidth}px` }"
@@ -296,8 +278,8 @@ const currentNav = (to: string) => {
     </nav>
 
     <ClientOnly>
-      <InstallBanner v-if="install.shouldShowBanner.value" />
-      <NotificationBanner />
+      <InstallBanner v-if="!inAccountFlow && install.shouldShowBanner.value" />
+      <NotificationBanner v-if="!inAccountFlow && !permissionPrompt.state.open" />
       <UpdateWatcher />
       <!-- the single reusable, dismissible permission prompt (friends/onboarding/settings call suggest()) -->
       <PermissionPrompt />

@@ -458,6 +458,7 @@ export default defineNuxtConfig({
       ],
     },
     workbox: {
+      clientsClaim: true, // Watch for updates in the very first session too.
       importScripts: ["notification-click.js"],
       /* sitemap.xml / robots.txt are FILES shipped in public/, not app routes.
        * `xml` + `txt` keep them in the precache manifest, so the service worker can
@@ -480,6 +481,7 @@ export default defineNuxtConfig({
       maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
     },
     client: {
+      registerPlugin: false, // UpdateWatcher owns registration and activation.
       installPrompt: false,
     },
     devOptions: { enabled: false },

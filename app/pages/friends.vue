@@ -137,8 +137,8 @@ usePageTitle(() => t('friends.title'))
       <div class="flex flex-col sm:flex-row gap-2">
         <UInput v-model="paste" :placeholder="t('friends.pasteCode')" class="w-full sm:flex-1 min-w-0" @keydown.enter="submitPaste" />
         <div class="flex gap-2 w-full sm:w-auto">
-          <UButton icon="i-lucide-qr-code" :label="t('friends.scanQr')" variant="soft" class="flex-1 sm:flex-none" @click="onScanQr" />
-          <UButton icon="i-lucide-plus" :label="t('friends.addFriend')" color="primary" :disabled="!paste.trim()" class="flex-1 sm:flex-none" @click="submitPaste" />
+          <UButton icon="i-lucide-qr-code" :label="t('friends.scanQr')" variant="soft" class="min-h-11 min-w-0 flex-1 justify-center text-center sm:flex-none sm:min-h-9" @click="onScanQr" />
+          <UButton icon="i-lucide-plus" :label="t('friends.addFriend')" color="primary" :disabled="!paste.trim()" class="min-h-11 min-w-0 flex-1 justify-center text-center sm:flex-none sm:min-h-9" @click="submitPaste" />
         </div>
       </div>
 

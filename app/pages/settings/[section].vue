@@ -11,7 +11,6 @@ const router = useRouter()
 const identity = useIdentityStore()
 const settings = useSettingsStore()
 const contactsStore = useContactsStore()
-const ui = useUiStore()
 const { t, te } = useI18n()
 const appVersion = useRuntimeConfig().public.appVersion as string
 const toast = useToast()
@@ -514,7 +513,7 @@ usePageTitle(sectionTitle)
       <div class="tp-panel p-3 flex flex-col gap-2">
         <p class="font-medium text-sm">{{ t('onboarding.backupTitle') }}</p>
         <p class="text-xs text-dimmed">{{ t('onboarding.backupWarn') }}</p>
-        <USwitch v-model="showNsec" :label="t('onboarding.restorePaste')" class="justify-between" />
+        <USwitch v-model="showNsec" :label="t('onboarding.showKey')" class="justify-between" />
         <p v-if="showNsec" class="tp-mono text-xs break-all tp-panel p-2" dir="ltr">{{ nsec }}</p>
       </div>
     </div>
@@ -633,15 +632,7 @@ usePageTitle(sectionTitle)
         </div>
         <UButton v-if="!install.installed.value && install.supported.value" :label="t('common.install')" color="primary" size="sm" class="shrink-0" @click="doInstall" />
       </div>
-      <!-- PWA update: only once the service worker reports a waiting build -->
-      <div v-if="ui.updateReady" class="tp-panel p-3 flex items-center gap-3 min-w-0 border-(--tp-accent)/50">
-        <UIcon name="i-lucide-refresh-cw" class="text-xl shrink-0 text-(--tp-accent)" />
-        <div class="flex-1 min-w-0">
-          <p class="truncate">{{ t('notifications.updateReady') }}</p>
-          <p class="text-xs text-dimmed">{{ t('notifications.updateBody') }}</p>
-        </div>
-        <UButton :label="t('update.now')" color="primary" size="sm" class="shrink-0" @click="void install.applyUpdate()" />
-      </div>
+      <UpdateAction />
       <UModal v-model:open="iosOpen" :title="t('install.iosTitle')">
         <template #body>
           <ol class="flex flex-col gap-2 text-sm">

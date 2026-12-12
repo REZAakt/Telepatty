@@ -73,6 +73,7 @@ export const useIdentityStore = defineStore('identity', {
 
     /** Restore from an exported nsec key. */
     async restore(nsec: string, displayName?: string, lockPass?: string): Promise<boolean> {
+      if (!nsec.trim().startsWith('nsec1')) return false
       const bytes = decodeKey(nsec)
       if (!bytes || bytes.length !== 32) return false
       const db = getDb()

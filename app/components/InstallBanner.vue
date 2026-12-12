@@ -1,18 +1,10 @@
 <script setup lang="ts">
-/**
- * Install guide. iOS Safari cannot be prompted programmatically (no
- * `beforeinstallprompt`), so there the guide walks through Share → Add to Home
- * Screen; Chromium/Android gets the same guide plus a real "Install now" button
- * that fires the captured prompt. It opens BY ITSELF on a phone that has not
- * installed the app yet (the reported «اول باید صفحهٔ نصب رو نمایش بده»), and
- * collapses to a compact chip if the user closes it — dismissal is remembered
- * (snooze + strike count in localStorage), and it never shows once installed.
- */
+// Onboarding offers installation inline. Returning mobile users get the dismissible guide.
+const props = defineProps<{ inline?: boolean }>()
 const { t } = useI18n()
 const install = useInstall()
 const appIcon = useAppIcon()
 
-/** the layout only mounts this while the guide is applicable */
 const open = computed(() => install.shouldShowBanner.value)
 const guideOpen = ref(false)
 
@@ -39,12 +31,27 @@ const later = () => {
 }
 
 // open the guide the moment it becomes applicable (a phone without the app)
-watch(open, (v) => { if (v) guideOpen.value = true }, { immediate: true })
+watch(open, (v) => { if (v && !props.inline) guideOpen.value = true }, { immediate: true })
 </script>
 
 <template>
-  <!-- compact re-open chip: the guide was closed but is still applicable -->
-  <div v-if="open && !guideOpen" class="fixed inset-x-3 bottom-(--tp-mobile-nav-offset) md:hidden z-40">
+  <section v-if="inline && !install.standalone.value" class="rounded-2xl border border-primary/25 bg-primary/5 p-4 text-start">
+    <div class="flex items-center gap-2 font-semibold">
+      <UIcon name="i-lucide-download" class="size-5 shrink-0 text-primary" />
+      {{ t(install.installed.value ? 'install.stateInstalled' : 'install.bannerTitle') }}
+    </div>
+    <p class="mt-1.5 text-sm leading-6 text-muted">{{ t(install.installed.value ? 'onboarding.openInstalled' : 'install.bannerBody') }}</p>
+    <p v-if="install.isIOS.value" class="mt-1 text-sm leading-6">{{ t('onboarding.iosStorage') }}</p>
+    <UButton
+      v-if="!install.installed.value"
+      class="mt-2 min-h-10 justify-center"
+      block
+      variant="soft"
+      :label="t(install.canPrompt.value ? 'install.guideTitle' : 'install.reopen')"
+      @click="install.canPrompt.value ? installNow() : (guideOpen = true)"
+    />
+  </section>
+  <div v-else-if="!inline && open && !guideOpen" class="fixed inset-x-3 bottom-(--tp-mobile-nav-offset) md:hidden z-40">
     <UButton
       block
       icon="i-lucide-download"

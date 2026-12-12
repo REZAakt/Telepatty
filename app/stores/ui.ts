@@ -49,6 +49,7 @@ export const useUiStore = defineStore('ui', {
     /** single-tab lock */
     isMainTab: true,
     updateReady: false,
+    updateState: 'idle' as 'idle' | 'applying' | 'success' | 'failed',
     badge: 0,
     /** hash invite captured at startup (#/add?...) */
     pendingInvite: null as string | null,

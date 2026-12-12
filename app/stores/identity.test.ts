@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto'
 import { createPinia, setActivePinia } from 'pinia'
 import { expect, it } from 'vitest'
 import { setDb, TelepattyDb } from '~~/core/db'
+import { npubEncode } from '~~/core/crypto'
 import { useIdentityStore } from './identity'
 
 it('can start again after disabling the passphrase lock and reloading', async () => {
@@ -26,4 +27,11 @@ it('can start again after disabling the passphrase lock and reloading', async ()
     setDb(null)
     await db.delete()
   }
+})
+
+it('rejects a public friend code in the recovery form', async () => {
+  setActivePinia(createPinia())
+  const identity = useIdentityStore()
+  expect(await identity.restore(npubEncode('a'.repeat(64)))).toBe(false)
+  expect(identity.exists).toBe(false)
 })

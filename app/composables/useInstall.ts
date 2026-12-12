@@ -14,13 +14,6 @@
 const KEY_DISMISS_COUNT = 'install-dismiss-count'
 const KEY_SNOOZE_UNTIL = 'install-snooze-until'
 
-/**
- * Service-worker updater, registered by UpdateWatcher right after
- * `virtual:pwa-register` hands it over. Module scope on purpose so Settings →
- * Install (and the app-level toast) reach the SAME updater the watcher registered.
- */
-let swUpdate: ((reloadPage?: boolean) => Promise<void>) | null = null
-
 type BeforeInstallPromptEvent = Event & {
   prompt: () => Promise<void>
   userChoice: Promise<{ outcome: string }>
@@ -96,25 +89,6 @@ const capture = (): void => {
 
 /* ------------------------------ actions ------------------------------ */
 
-/** Handed over by UpdateWatcher once the service worker is registered. */
-const registerUpdate = (fn: ((reloadPage?: boolean) => Promise<void>) | null): void => {
-  swUpdate = fn
-}
-
-/**
- * Apply a pending update: let the fresh service worker take over and reload.
- * Falls back to a plain reload so the action is never a dead end (dev runs
- * without a SW, so `updateReady` stays false there and this is unreachable).
- */
-const applyUpdate = async (): Promise<void> => {
-  if (!import.meta.client) return
-  if (!swUpdate) {
-    window.location.reload()
-    return
-  }
-  await swUpdate(true).catch(() => window.location.reload())
-}
-
 const canPrompt = computed(() => !!deferred.value)
 const supported = computed(() => canPrompt.value || isIOS.value)
 
@@ -165,6 +139,4 @@ export const useInstall = () => ({
   dismiss,
   clearSnooze,
   promptInstall,
-  registerUpdate,
-  applyUpdate,
 })
