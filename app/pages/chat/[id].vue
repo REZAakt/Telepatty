@@ -734,7 +734,7 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
       <p class="tp-mono text-sm text-(--tp-accent)">{{ t('files.dropHere') }}</p>
     </div>
 
-    <div class="flex items-center gap-2 p-2 border-b border-(--tp-border)">
+    <div class="tp-chat-header flex items-center gap-2 p-2 border-b border-(--tp-border)">
       <UButton icon="i-lucide-arrow-left" to="/" variant="ghost" size="sm" :aria-label="t('nav.back')" class="rtl:rotate-180 lg:hidden" />
       <button class="flex items-center gap-2 min-w-0" @click="contactOpen = true">
         <Avatar :pk="chatId" :name="contacts.displayName(chatId)" :size="36" />
@@ -812,7 +812,7 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
       />
       <div v-if="friend" class="tp-compose-surface">
         <!-- reply bar: sender + excerpt + cancel -->
-        <div v-if="replyTo" class="flex items-center gap-2 text-xs border-s-2 border-(--tp-accent) px-2 py-1.5">
+        <div v-if="replyTo" class="tp-compose-reply flex items-center gap-2 text-xs border-s-2 border-(--tp-accent) px-2 py-1.5">
           <UIcon name="i-lucide-reply" />
           <span class="tp-mono text-[10px] text-(--tp-accent) shrink-0">{{ replyBarName }}</span>
           <span class="truncate flex-1">{{ replyBarExcerpt }}</span>
@@ -820,7 +820,7 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
         </div>
         <div v-if="contacts.blockedPks.has(chatId)" class="text-center text-xs text-error tp-mono py-2">{{ t('chats.blockedNotice') }}</div>
         <div v-else class="relative">
-          <div v-if="recording" class="tp-compose-row">
+          <div v-if="recording" class="tp-compose-row tp-recording">
             <button type="button" class="tp-compose-action text-error" :aria-label="t('common.delete')" @click="cancelVoice">
               <UIcon name="i-lucide-trash-2" class="size-5" />
             </button>
@@ -837,34 +837,36 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
             <button type="button" class="tp-compose-action" :aria-label="t('files.attach')" :title="t('files.attach')" @click="pickFiles">
               <UIcon name="i-lucide-paperclip" class="size-6" />
             </button>
-            <UTextarea
-              v-model="input"
-              :placeholder="t('msg.placeholder')"
-              :aria-label="t('msg.placeholder')"
-              variant="none"
-              autoresize
-              :rows="1"
-              :maxrows="6"
-              enterkeyhint="enter"
-              :maxlength="MAX_DRAFT_LENGTH"
-              :dir="inputDir"
-              class="min-w-0 flex-1 self-center"
-              :ui="{ base: 'resize-none rounded-none border-0 shadow-none px-1 py-2 text-base leading-6' }"
-              @keydown="onComposerKeydown"
-              @paste="onPaste"
-            />
-            <button
-              ref="pickerButton"
-              type="button"
-              class="tp-compose-action"
-              :aria-label="t('picker.title')"
-              :title="t('picker.title')"
-              :aria-expanded="pickerOpen"
-              aria-controls="chat-media-picker"
-              @click="pickerOpen = !pickerOpen"
-            >
-              <UIcon name="i-lucide-smile" class="size-6" />
-            </button>
+            <div class="tp-compose-field" @click.self="resolveComposer()?.focus()">
+              <UTextarea
+                v-model="input"
+                :placeholder="t('msg.placeholder')"
+                :aria-label="t('msg.placeholder')"
+                variant="none"
+                autoresize
+                :rows="1"
+                :maxrows="6"
+                enterkeyhint="enter"
+                :maxlength="MAX_DRAFT_LENGTH"
+                :dir="inputDir"
+                class="min-w-0 flex-1 self-center"
+                :ui="{ base: 'resize-none rounded-none border-0 shadow-none px-1 py-2 text-base leading-6' }"
+                @keydown="onComposerKeydown"
+                @paste="onPaste"
+              />
+              <button
+                ref="pickerButton"
+                type="button"
+                class="tp-compose-action"
+                :aria-label="t('picker.title')"
+                :title="t('picker.title')"
+                :aria-expanded="pickerOpen"
+                aria-controls="chat-media-picker"
+                @click="pickerOpen = !pickerOpen"
+              >
+                <UIcon name="i-lucide-smile" class="size-6" />
+              </button>
+            </div>
             <button v-if="input.trim()" type="submit" class="tp-compose-action tp-compose-send" :disabled="busy" :aria-label="t('common.send')">
               <UIcon name="i-lucide-send" class="size-5 rtl:-scale-x-100" />
             </button>
@@ -955,9 +957,33 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
 </template>
 
 <style scoped>
+.tp-chat-header {
+  background: color-mix(in srgb, var(--tp-panel) 78%, transparent);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+
 .tp-compose-surface {
-  background: var(--tp-panel);
+  position: relative;
   padding: 0.25rem 0.375rem max(0.25rem, env(safe-area-inset-bottom));
+}
+
+.tp-compose-surface::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--tp-panel) 78%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(135%);
+  backdrop-filter: blur(20px) saturate(135%);
+}
+
+.tp-compose-field {
+  display: contents;
+}
+
+.tp-compose-surface > div {
+  position: relative;
 }
 
 .tp-compose-row :deep(textarea),
@@ -1014,5 +1040,81 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
   inset-inline-end: 0.25rem;
   inset-block-end: calc(100% + 0.5rem);
   width: min(25rem, calc(100% - 0.5rem));
+}
+
+@media (width < 48rem) {
+  .tp-compose-surface {
+    padding: 6px max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  }
+
+  .tp-compose-surface::before {
+    top: -18px;
+    background: linear-gradient(transparent, rgb(0 0 0 / 34%));
+    -webkit-mask-image: linear-gradient(transparent, black 64%);
+    mask-image: linear-gradient(transparent, black 64%);
+    -webkit-backdrop-filter: blur(9px);
+    backdrop-filter: blur(9px);
+  }
+
+  .tp-compose-row {
+    gap: 7px;
+    direction: ltr;
+  }
+
+  .tp-compose-field,
+  .tp-compose-row > .tp-compose-action,
+  .tp-compose-reply,
+  .tp-recording {
+    background: rgb(29 30 35 / 68%);
+    color: white;
+    box-shadow: inset 0 1px 1px rgb(255 255 255 / 24%), inset 0 0 0 1px rgb(255 255 255 / 10%), 0 2px 6px rgb(0 0 0 / 15%);
+    -webkit-backdrop-filter: blur(22px) saturate(135%);
+    backdrop-filter: blur(22px) saturate(135%);
+    border-radius: 23px;
+  }
+
+  .tp-compose-field {
+    display: flex;
+    flex: 1;
+    align-items: flex-end;
+    min-width: 0;
+    min-height: 46px;
+    padding-inline-start: 10px;
+  }
+
+  .tp-compose-field :deep(textarea) {
+    color: white;
+    scrollbar-width: none;
+    padding-block: 10px;
+  }
+
+  .tp-compose-field :deep(textarea::placeholder),
+  .tp-compose-field .tp-compose-action {
+    color: rgb(255 255 255 / 70%);
+  }
+
+  .tp-compose-action {
+    width: 46px;
+    min-height: 46px;
+    border-radius: 50%;
+  }
+
+  .tp-compose-row > .tp-compose-send {
+    background: color-mix(in srgb, var(--tp-accent) 45%, #12202e);
+    color: white;
+  }
+
+  .tp-compose-reply {
+    margin-bottom: 6px;
+    border-radius: 14px;
+  }
+
+  .tp-recording .text-muted {
+    color: white;
+  }
+
+  .tp-recording > .tp-compose-action:first-child {
+    color: #ff9a9a;
+  }
 }
 </style>

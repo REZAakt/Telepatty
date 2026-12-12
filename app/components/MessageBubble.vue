@@ -76,6 +76,7 @@ let pointerId: number | null = null
 
 function onPointerDown(e: PointerEvent): void {
   if (e.pointerType !== 'touch') return
+  onMenuPointerDown()
   pointerId = e.pointerId
   track.reset()
   track.onDown(e.clientX, e.clientY)
@@ -83,6 +84,7 @@ function onPointerDown(e: PointerEvent): void {
 function onPointerMove(e: PointerEvent): void {
   if (pointerId !== e.pointerId) return
   const s = track.onMove(e.clientX, e.clientY)
+  if (s.phase !== 'undecided') onMenuPointerUp()
   if (s.phase === 'vertical') {
     swipeState.value = { active: false, dx: 0, progress: 0 }
     return
@@ -93,6 +95,7 @@ function onPointerMove(e: PointerEvent): void {
 }
 function onPointerUp(e: PointerEvent): void {
   if (pointerId !== e.pointerId) return
+  onMenuPointerUp()
   pointerId = null
   const fired = track.onUp()
   if (fired) {
@@ -102,6 +105,7 @@ function onPointerUp(e: PointerEvent): void {
   swipeState.value = { active: false, dx: 0, progress: 0 } // spring back
 }
 function onPointerCancel(): void {
+  onMenuPointerUp()
   pointerId = null
   track.reset()
   swipeState.value = { active: false, dx: 0, progress: 0 }
@@ -122,6 +126,8 @@ function onMenuPointerUp(): void {
   pressTimer = null
 }
 
+onBeforeUnmount(onMenuPointerUp)
+
 const bubbleStyle = computed(() => {
   // pan-y keeps native vertical scroll (and the iOS edge-swipe) alive; we only
   // observe horizontal movement for the reply gesture
@@ -130,7 +136,7 @@ const bubbleStyle = computed(() => {
   return base
 })
 const swipeOpacity = computed(() => (swipeState.value.active ? Math.min(1, swipeState.value.progress * 2) : 0))
-const replyIconSide = computed(() => (mine.value ? 'pe-3 order-first' : 'ps-3'))
+const replyIconSide = computed(() => (mine.value ? 'end-0' : 'start-0'))
 </script>
 
 
@@ -140,146 +146,149 @@ const replyIconSide = computed(() => (mine.value ? 'pe-3 order-first' : 'ps-3'))
        definite width (w-full max-w-85%) so bubbleSideClasses()' physical auto
        margin really resolves; the rows then pack on the physical axis. -->
   <div class="group flex flex-col w-full max-w-[85%]" :class="side" :dir="BUBBLE_LAYOUT_DIR">
-    <div class="flex items-center" :class="mine ? 'flex-row-reverse' : ''">
-      <!-- reply icon that follows the swipe (Telegram-style) -->
-      <UIcon
-        name="i-lucide-reply"
-        class="size-4 text-(--tp-accent) transition-opacity shrink-0"
-        :class="replyIconSide"
-        :style="{ opacity: swipeOpacity }"
-        aria-hidden="true"
-      />
-      <div
-        class="max-w-full px-3 py-1.5 min-w-0 relative tp-bubble rounded-(--ui-radius)"
-        :class="[
-          isGif && !caption ? 'p-1!' : '',
-          settings.appearance.bubbleStyle === 'classic' ? 'tp-panel' : '',
-          mine ? 'tp-bubble-mine border-(--tp-accent)/40 rounded-se-sm' : 'tp-bubble-theirs rounded-ss-sm',
-          swipeState.active ? '' : 'transition-transform duration-150',
-        ]"
-        :style="bubbleStyle"
-        dir="auto"
-        @pointerdown="onPointerDown"
-        @pointermove="onPointerMove"
-        @pointerup="onPointerUp"
-        @pointercancel="onPointerCancel"
-      >
-        <p v-if="!mine && name && !isGif" class="tp-mono text-[10px] text-(--tp-accent) mb-0.5">{{ name }}</p>
-
-        <!-- quoted block: tap to scroll to the original -->
-        <button
-          v-if="msg.replyTo"
-          type="button"
-          class="tp-bubble-reply mb-1.5 border-s-2 border-(--tp-accent) ps-2 pe-2 py-1 rounded-sm bg-(--tp-accent)/8 text-xs text-start w-full"
-          :title="t('msg.jumpToReply')"
-          @click.stop="emit('jump')"
-        >
-          <p class="tp-mono text-[10px] text-(--tp-accent) truncate">{{ replyName }}</p>
-          <p class="truncate text-dimmed">{{ replyExcerpt }}</p>
-        </button>
-
-        <!-- IMAGE: blob URL only, sniffed before rendering; SVG/HTML → file card -->
-        <img
-          v-if="isRenderableImage"
-          :src="file.url.value ?? undefined"
-          :alt="fileMeta?.name ?? t('msg.photo')"
-          class="rounded-md max-w-full max-h-64 w-auto cursor-zoom-in"
-          loading="lazy"
-          @click.stop="file.url.value && emit('open-image', file.url.value, gif?.credit)"
-        >
-        <!-- VIDEO: controls, never autoplay with sound -->
-        <video
-          v-else-if="kind === 'video' && file.url.value"
-          :src="file.url.value"
-          class="rounded-md max-h-64 w-auto"
-          controls
-          preload="metadata"
-          playsinline
+    <div class="relative w-fit max-w-full" :class="mine ? 'self-end' : 'self-start'">
+      <div class="flex items-center" :class="mine ? 'flex-row-reverse' : ''">
+        <!-- reply icon that follows the swipe (Telegram-style) -->
+        <UIcon
+          name="i-lucide-reply"
+          class="absolute size-4 text-(--tp-accent) transition-opacity shrink-0"
+          :class="replyIconSide"
+          :style="{ opacity: swipeOpacity }"
+          aria-hidden="true"
         />
-
-        <!-- VOICE/AUDIO: inline player (voice notes arrive as audio/* files) -->
-        <audio
-          v-else-if="file.mime.value.startsWith('audio/') && file.url.value"
-          :src="file.url.value"
-          class="h-9 max-w-full"
-          controls
-          preload="metadata"
-        />
-
-        <!-- ATTACHMENT (a file, or an image whose bytes failed the sniff): a real
-             row with the name + size. It downloads the stored blob once the bytes
-             are local; before that it still shows the honest name from the
-             envelope, so an attachment message is never an empty bubble. -->
-        <a
-          v-if="kind !== 'text' && !isRenderableImage && !(kind === 'video' && file.url.value) && !file.mime.value.startsWith('audio/')"
-          :href="file.url.value || undefined"
-          :download="file.url.value ? file.name.value || fileMeta?.name || '' : undefined"
-          class="mt-1 flex items-center gap-2 min-w-0 max-w-full rounded-md border border-(--tp-border) bg-(--tp-bg)/50 px-2 py-1.5"
-          :class="file.url.value ? 'cursor-pointer hover:border-(--tp-accent)' : ''"
-          @click="onFileCardClick"
+        <div
+          class="max-w-full px-3 py-1.5 min-w-0 relative tp-bubble rounded-(--ui-radius)"
+          :class="[
+            isGif && !caption ? 'p-1!' : '',
+            settings.appearance.bubbleStyle === 'classic' ? 'tp-panel' : '',
+            mine ? 'tp-bubble-mine' : 'tp-bubble-theirs',
+            swipeState.active ? '' : 'transition-transform duration-150',
+          ]"
+          :style="bubbleStyle"
+          dir="auto"
+          @pointerdown="onPointerDown"
+          @pointermove="onPointerMove"
+          @pointerup="onPointerUp"
+          @pointercancel="onPointerCancel"
         >
-          <UIcon :name="fileIcon" class="size-4 shrink-0 text-(--tp-accent)" aria-hidden="true" />
-          <span class="flex flex-col min-w-0">
-            <span class="truncate text-(--tp-font-size)" dir="auto">{{ isGif ? t('picker.gif') : file.name.value || fileMeta?.name || attachmentKindLabel }}</span>
-            <span class="tp-mono text-[10px] text-dimmed">{{ formatBytes(file.size.value || fileMeta?.size) }}</span>
-          </span>
-        </a>
+          <!-- quoted block: tap to scroll to the original -->
+          <button
+            v-if="msg.replyTo"
+            type="button"
+            class="tp-bubble-reply mb-1.5 border-s-2 border-(--tp-accent) ps-2 pe-2 py-1 rounded-sm bg-(--tp-accent)/8 text-xs text-start w-full"
+            :title="t('msg.jumpToReply')"
+            @click.stop="emit('jump')"
+          >
+            <p class="tp-mono text-[10px] text-(--tp-accent) truncate">{{ replyName }}</p>
+            <p class="truncate text-dimmed">{{ replyExcerpt }}</p>
+          </button>
 
-        <!-- transfer progress / waiting / failed state for file messages -->
-        <div v-if="kind !== 'text' && (transfer || !file.url.value)" class="mt-1 flex flex-col gap-1">
-          <div v-if="transfer && transfer.state === 'transferring'" class="h-1 rounded-full bg-(--tp-border) overflow-hidden">
-            <div class="h-full bg-(--tp-accent) transition-all" :style="{ width: `${Math.round(transfer.progress * 100)}%` }" />
-          </div>
-          <div class="flex items-center gap-2 justify-end">
-            <span v-if="transfer?.state === 'waiting'" class="tp-mono text-[10px] text-dimmed">{{ t('files.waitingDirect') }}</span>
-            <span v-else-if="transfer?.state === 'failed'" class="tp-mono text-[10px] text-error">{{ t('files.failed') }}</span>
-            <UButton
-              v-if="transfer?.state === 'failed' && mine"
-              size="xs"
-              variant="ghost"
-              icon="i-lucide-refresh-cw"
-              :aria-label="t('common.retry')"
-              @click.stop="emit('retry')"
-            />
-            <UButton
-              v-if="transfer?.state === 'transferring' && mine"
-              size="xs"
-              variant="ghost"
-              icon="i-lucide-x"
-              :aria-label="t('common.cancel')"
-              @click.stop="emit('cancel-file')"
-            />
-            <UButton
-              v-if="!mine && !file.url.value && (!transfer || transfer.state === 'failed')"
-              size="xs"
-              variant="soft"
-              icon="i-lucide-download"
-              :label="t('common.download')"
-              @click.stop="emit('download')"
-            />
-          </div>
-        </div>
+          <!-- IMAGE: blob URL only, sniffed before rendering; SVG/HTML → file card -->
+          <img
+            v-if="isRenderableImage"
+            :src="file.url.value ?? undefined"
+            :alt="fileMeta?.name ?? t('msg.photo')"
+            class="rounded-md max-w-full max-h-64 w-auto cursor-zoom-in"
+            loading="lazy"
+            @click.stop="file.url.value && emit('open-image', file.url.value, gif?.credit)"
+          >
+          <!-- VIDEO: controls, never autoplay with sound -->
+          <video
+            v-else-if="kind === 'video' && file.url.value"
+            :src="file.url.value"
+            class="rounded-md max-h-64 w-auto"
+            controls
+            preload="metadata"
+            playsinline
+          />
 
-        <p v-if="msg.body && kind === 'text'" class="whitespace-pre-wrap break-words text-(--tp-font-size)">{{ msg.body }}</p>
-        <p v-else-if="caption" class="whitespace-pre-wrap break-words text-(--tp-font-size) mt-1">{{ caption }}</p>
-        <div class="flex items-center gap-1 justify-end mt-0.5">
-          <span v-if="msg.expireAt" class="tp-mono text-[10px] text-dimmed" :title="t('msg.expireApplied')">
-            <UIcon name="i-lucide-timer" class="size-3" />
-          </span>
-          <span class="tp-mono text-[10px] text-dimmed">{{ fmt.time(msg.ts) }}</span>
-          <StatusTicks v-if="mine" :msg="msg" />
-        </div>
-        <div v-if="msg.state === 'failed' && kind === 'text'" class="flex justify-end mt-1">
-          <UButton size="xs" color="error" variant="soft" :label="t('common.retry')" icon="i-lucide-refresh-cw" @click="$emit('retry')" />
+          <!-- VOICE/AUDIO: inline player (voice notes arrive as audio/* files) -->
+          <audio
+            v-else-if="file.mime.value.startsWith('audio/') && file.url.value"
+            :src="file.url.value"
+            class="h-9 max-w-full"
+            controls
+            preload="metadata"
+          />
+
+          <!-- ATTACHMENT (a file, or an image whose bytes failed the sniff): a real
+               row with the name + size. It downloads the stored blob once the bytes
+               are local; before that it still shows the honest name from the
+               envelope, so an attachment message is never an empty bubble. -->
+          <a
+            v-if="kind !== 'text' && !isRenderableImage && !(kind === 'video' && file.url.value) && !file.mime.value.startsWith('audio/')"
+            :href="file.url.value || undefined"
+            :download="file.url.value ? file.name.value || fileMeta?.name || '' : undefined"
+            class="mt-1 flex items-center gap-2 min-w-0 max-w-full rounded-md border border-(--tp-border) bg-(--tp-bg)/50 px-2 py-1.5"
+            :class="file.url.value ? 'cursor-pointer hover:border-(--tp-accent)' : ''"
+            @click="onFileCardClick"
+          >
+            <UIcon :name="fileIcon" class="size-4 shrink-0 text-(--tp-accent)" aria-hidden="true" />
+            <span class="flex flex-col min-w-0">
+              <span class="truncate text-(--tp-font-size)" dir="auto">{{ isGif ? t('picker.gif') : file.name.value || fileMeta?.name || attachmentKindLabel }}</span>
+              <span class="tp-mono text-[10px] text-dimmed">{{ formatBytes(file.size.value || fileMeta?.size) }}</span>
+            </span>
+          </a>
+
+          <!-- transfer progress / waiting / failed state for file messages -->
+          <div v-if="kind !== 'text' && (transfer || !file.url.value)" class="mt-1 flex flex-col gap-1">
+            <div v-if="transfer && transfer.state === 'transferring'" class="h-1 rounded-full bg-(--tp-border) overflow-hidden">
+              <div class="h-full bg-(--tp-accent) transition-all" :style="{ width: `${Math.round(transfer.progress * 100)}%` }" />
+            </div>
+            <div class="flex items-center gap-2 justify-end">
+              <span v-if="transfer?.state === 'waiting'" class="tp-mono text-[10px] text-dimmed">{{ t('files.waitingDirect') }}</span>
+              <span v-else-if="transfer?.state === 'failed'" class="tp-mono text-[10px] text-error">{{ t('files.failed') }}</span>
+              <UButton
+                v-if="transfer?.state === 'failed' && mine"
+                size="xs"
+                variant="ghost"
+                icon="i-lucide-refresh-cw"
+                :aria-label="t('common.retry')"
+                @click.stop="emit('retry')"
+              />
+              <UButton
+                v-if="transfer?.state === 'transferring' && mine"
+                size="xs"
+                variant="ghost"
+                icon="i-lucide-x"
+                :aria-label="t('common.cancel')"
+                @click.stop="emit('cancel-file')"
+              />
+              <UButton
+                v-if="!mine && !file.url.value && (!transfer || transfer.state === 'failed')"
+                size="xs"
+                variant="soft"
+                icon="i-lucide-download"
+                :label="t('common.download')"
+                @click.stop="emit('download')"
+              />
+            </div>
+          </div>
+
+          <p v-if="msg.body && kind === 'text'" class="whitespace-pre-wrap break-words text-(--tp-font-size)">{{ msg.body }}</p>
+          <p v-else-if="caption" class="whitespace-pre-wrap break-words text-(--tp-font-size) mt-1">{{ caption }}</p>
+          <div dir="ltr" class="tp-message-meta flex items-center gap-1 justify-end mt-0.5">
+            <span v-if="msg.expireAt" class="tp-mono text-[10px] text-dimmed" :title="t('msg.expireApplied')">
+              <UIcon name="i-lucide-timer" class="size-3" />
+            </span>
+            <span class="tp-mono text-[10px] text-dimmed">{{ fmt.time(msg.ts) }}</span>
+            <StatusTicks v-if="mine" :msg="msg" />
+          </div>
+          <div v-if="msg.state === 'failed' && kind === 'text'" class="flex justify-end mt-1">
+            <UButton size="xs" color="error" variant="soft" :label="t('common.retry')" icon="i-lucide-refresh-cw" @click="$emit('retry')" />
+          </div>
         </div>
       </div>
-    </div>
-    <!-- hover controls (desktop); long-press opens the same menu on touch -->
-    <div class="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1" :class="mine ? 'flex-row-reverse' : ''">
-      <UButton size="xs" variant="ghost" icon="i-lucide-reply" :aria-label="t('msg.reply')" @click="$emit('reply')" />
-      <UDropdownMenu v-model:open="menuOpen" :items="items">
-        <UButton size="xs" variant="ghost" icon="i-lucide-more-horizontal" :aria-label="t('common.menu')" @pointerdown="onMenuPointerDown" @pointerup="onMenuPointerUp" @pointerleave="onMenuPointerUp" />
-      </UDropdownMenu>
+      <!-- hover controls (desktop); long-press opens the same menu on touch -->
+      <div
+        class="tp-panel absolute top-0 z-10 flex items-center gap-1 opacity-0 pointer-events-none focus-within:opacity-100 focus-within:pointer-events-auto tp-message-actions"
+        :class="mine ? 'end-full flex-row-reverse' : 'start-full'"
+      >
+        <UButton size="xs" variant="ghost" icon="i-lucide-reply" :aria-label="t('msg.reply')" @click="$emit('reply')" />
+        <UDropdownMenu v-model:open="menuOpen" :items="items">
+          <UButton size="xs" variant="ghost" icon="i-lucide-more-horizontal" :aria-label="t('common.menu')" @pointerdown="onMenuPointerDown" @pointerup="onMenuPointerUp" @pointerleave="onMenuPointerUp" />
+        </UDropdownMenu>
+      </div>
     </div>
   </div>
 </template>

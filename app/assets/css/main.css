@@ -116,37 +116,56 @@ body::before {
   }
 }
 
-/* "Flat" bubble mode (Settings → Appearance → Bubble style): borderless,
-   quieter surfaces — applied app-wide via the .tp-bubble-flat class on <html>
-   (toggled by useTheme, mirrored pre-paint by the inline head script). */
-.tp-bubble-flat .tp-bubble {
-  background: color-mix(in srgb, var(--tp-border) 22%, transparent);
-  border: none;
-  box-shadow: none;
-}
-.tp-bubble-flat .tp-bubble .tp-bubble-reply {
-  background: color-mix(in srgb, var(--tp-accent) 12%, transparent);
+/* Keep bubble corners on the physical sender side even for mixed-direction messages. */
+.tp-bubble {
+  --ui-text: #fff;
+  --ui-text-muted: #dae7f2;
+  --ui-text-dimmed: #b6cadd;
+  color: #fff;
+  border: 0;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+  overflow-wrap: anywhere;
 }
 
-/*
- * Bubble colors (both modes, flat included):
- *  - OWN messages: the LIVE theme accent mixed into the app background
- *    (`--tp-bg`) — a dark bubble in dark mode and a light one in light mode,
- *    always with `--ui-text` on top. (Before: a hardcoded pale green with
- *    dark-green text, which stayed bright in the dark theme and ignored the
- *    chosen accent.)
- *  - THEIR messages: tinted with the live theme accent, but mixed over the
- *    neutral panel surface so the body text (var(--ui-text)) keeps contrast in
- *    both color modes — the raw accent is never used as a full background.
- */
-.tp-bubble.tp-bubble-theirs,
-.tp-bubble-flat .tp-bubble.tp-bubble-theirs {
-  background: color-mix(in srgb, var(--tp-accent) 14%, var(--tp-panel));
+.tp-bubble-flat .tp-bubble {
+  box-shadow: none;
 }
-.tp-bubble.tp-bubble-mine,
-.tp-bubble-flat .tp-bubble.tp-bubble-mine {
-  background: color-mix(in srgb, var(--tp-accent) 25%, var(--tp-bg));
-  color: var(--ui-text);
+
+.tp-bubble.tp-bubble-theirs {
+  --tp-accent: #8ed7ff;
+  background: #182533;
+  border-radius: 17px 17px 17px 5px;
+}
+
+.tp-bubble.tp-bubble-mine {
+  --ui-text-dimmed: rgb(255 255 255 / 83%);
+  border-radius: 17px 17px 5px 17px;
+  background: linear-gradient(105deg, color-mix(in srgb, var(--tp-accent) 40%, #102139), color-mix(in srgb, var(--tp-accent) 52%, #143946));
+}
+
+/* Bound lightness independently of the selected accent so white text stays readable. */
+@supports (color: oklch(from red l c h)) {
+  .tp-bubble.tp-bubble-mine {
+    --tp-hue: h;
+    background: linear-gradient(105deg,
+      oklch(from var(--tp-accent) 46% min(c, 0.16) calc(var(--tp-hue) + 17)),
+      oklch(from var(--tp-accent) 55% min(c, 0.15) calc(var(--tp-hue) - 26)));
+  }
+}
+
+.tp-bubble-mine .tp-bubble-reply {
+  border-color: white;
+  background: rgb(0 0 0 / 14%);
+}
+
+.tp-bubble-mine .tp-bubble-reply p,
+.tp-bubble-mine .tp-message-meta {
+  --tp-accent: white;
+}
+
+.tp-message-meta {
+  font-size: 0.8rem;
+  line-height: 1.15;
 }
 
 /* Magazine prose (#text blocks etc.) — hand-styled, no typography plugin.
@@ -315,4 +334,18 @@ body::before {
 
 @media (prefers-reduced-motion: reduce) {
   .tp-loading, .tp-loading i { animation: none; }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .group:hover .tp-message-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media (width < 32rem) {
+  .tp-message-actions {
+    inset-inline-start: auto;
+    inset-inline-end: 0;
+  }
 }
