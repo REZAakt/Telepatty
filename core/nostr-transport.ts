@@ -232,9 +232,15 @@ export class NostrTransport {
   private async publish(wrap: NostrEvent, relays: string[], min: number): Promise<SendResult> {
     if (!relays.length) return { ok: false, error: 'no-relays' }
     try {
-      const results = await Promise.allSettled(this.pool.publish(relays, wrap))
+      const publishes = this.pool.publish(relays, wrap)
+      const quorum = Math.max(1, Math.min(min, relays.length))
+      if (quorum === 1) {
+        await Promise.any(publishes)
+        return { ok: true }
+      }
+      const results = await Promise.allSettled(publishes)
       const ok = results.filter((r) => r.status === 'fulfilled').length
-      return ok >= Math.max(1, Math.min(min, relays.length)) ? { ok: true } : { ok: false, error: 'min-relays' }
+      return ok >= quorum ? { ok: true } : { ok: false, error: 'min-relays' }
     } catch {
       return { ok: false, error: 'relay-down' }
     }

@@ -61,7 +61,9 @@ export interface FileAck {
 
 export interface SignalPayload {
   /** WebRTC signaling step */
-  step: 'offer' | 'answer' | 'ice' | 'bye'
+  step: 'offer' | 'answer' | 'ice' | 'bye' | 'ping' | 'pong'
+  /** Binds SDP and ICE to one attempt. Older peers may omit it. */
+  session?: string
   sdp?: string
   candidate?: unknown
 }
@@ -187,8 +189,12 @@ export function sanitizeRelays(raw: unknown): string[] | undefined {
 function sanitizeSignal(raw: unknown): SignalPayload | undefined {
   if (!raw || typeof raw !== 'object') return undefined
   const signal = raw as Record<string, unknown>
-  if (signal.step !== 'offer' && signal.step !== 'answer' && signal.step !== 'ice' && signal.step !== 'bye') return undefined
+  if (signal.step !== 'offer' && signal.step !== 'answer' && signal.step !== 'ice' && signal.step !== 'bye' && signal.step !== 'ping' && signal.step !== 'pong') return undefined
   const out: SignalPayload = { step: signal.step }
+  if (signal.session !== undefined) {
+    if (typeof signal.session !== 'string' || !/^[\w-]{1,64}$/.test(signal.session)) return undefined
+    out.session = signal.session
+  }
   if (signal.step === 'offer' || signal.step === 'answer') {
     if (typeof signal.sdp !== 'string' || !signal.sdp || signal.sdp.length > MAX_SIGNAL_SDP_CHARS) return undefined
     out.sdp = signal.sdp

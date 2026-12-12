@@ -43,6 +43,7 @@ export interface FileTransferFailed {
 }
 
 export interface BusEvents {
+  notice: { title: string; body: string; to: string }
   /** a message row was inserted or replaced */
   message: ChatMessageRow
   /** only the delivery state changed (receipts, outbox) */

@@ -54,6 +54,7 @@ describe('NIP-59 sealing', () => {
     const expireAt = Date.now() + 86_400_000
     const wrap = sealEnvelope(e, a, b.pk, expireAt)
     expect(wrap.tags.some((t) => t[0] === 'expiration' && t[1] === String(Math.floor(expireAt / 1000)))).toBe(true)
+    expect(isSafeGiftWrap(wrap)).toBe(true)
     expect(openWrap(wrap, b.sk)).not.toBeNull()
   })
 

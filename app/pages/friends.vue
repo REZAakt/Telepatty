@@ -13,6 +13,9 @@ const toast = useToast()
 const route = useRoute()
 const tab = ref<'friends' | 'invite' | 'requests'>(route.query.tab === 'requests' ? 'requests' : 'friends')
 
+watch(() => route.query.tab, (value) => {
+  if (value === 'requests') tab.value = 'requests'
+})
 
 const inviteLink = computed(() => {
   if (!identity.pk || !import.meta.client) return ''
@@ -70,7 +73,7 @@ const onScanned = (text: string) => void addFromCode(text)
 
 const accept = async (pk: string) => {
   const req = contacts.requests.find((r) => r.pk === pk)
-  await contacts.ensureFriend(pk, req?.name)
+  await contacts.ensureFriend(pk, req?.name, req?.relays)
   await contacts.removeRequest(pk)
   // the request carried the requester's relays: publishing the accept to them is
   // what makes it reach a device that configured a different relay set

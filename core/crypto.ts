@@ -1,4 +1,4 @@
-import { generateSecretKey, getPublicKey, nip19, nip59, finalizeEvent, verifyEvent } from 'nostr-tools'
+import { generateSecretKey, getPublicKey, nip19, nip44, nip59, finalizeEvent, verifyEvent } from 'nostr-tools'
 import type { Event as NostrEvent, UnsignedEvent } from 'nostr-tools'
 import type { Envelope } from './protocol'
 import { serializeEnvelope } from './protocol'
@@ -82,12 +82,19 @@ export function sealEnvelope(env: Envelope, from: Identity, toPk: string, expire
     },
     from.sk,
   )
-  // expiration tag rides on the wrap too (relays filter kind 1059 by tag)
-  const wrap = nip59.wrapEvent(rumor, from.sk, toPk)
-  if (expireAt) {
-    wrap.tags = [...(wrap.tags ?? []), ['expiration', String(Math.floor(expireAt / 1000))]]
-  }
-  return wrap
+  if (!expireAt) return nip59.wrapEvent(rumor, from.sk, toPk)
+
+  // The expiry tag must be in the gift wrap before it is signed.
+  const seal = nip59.createSeal(rumor, from.sk, toPk)
+  const ephemeral = generateSecretKey()
+  const key = nip44.v2.utils.getConversationKey(ephemeral, toPk)
+  const offset = (crypto.getRandomValues(new Uint32Array(1))[0]! % (2 * 86_400))
+  return finalizeEvent({
+    kind: 1059,
+    created_at: Math.floor(Date.now() / 1000) - offset,
+    tags,
+    content: nip44.v2.encrypt(JSON.stringify(seal), key),
+  }, ephemeral)
 }
 
 

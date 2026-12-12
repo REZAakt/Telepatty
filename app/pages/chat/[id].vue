@@ -14,6 +14,8 @@ import { cancelRecording, stopRecording } from '~~/core/voice-recorder'
 import { useAutoFocus } from '../../composables/useAutoFocus'
 import { useTypeToFocus } from '../../composables/useTypeToFocus'
 
+definePageMeta({ key: (route) => route.path })
+
 const route = useRoute()
 const router = useRouter()
 const chats = useChatsStore()
@@ -25,11 +27,17 @@ const { t } = useI18n()
 const fmt = useFormat()
 const toast = useToast()
 
-const chatId = computed(() => String(route.params.id ?? ''))
+// The route is keyed by path. Keep each page's peer stable during navigation.
+const chatId = ref(String(route.params.id ?? ''))
 const friend = computed(() => contacts.friend(chatId.value))
 const typing = computed(() => (chats.typing[chatId.value] ?? 0) > Date.now())
 const replyTo = ref<ChatMessageRow | null>(null)
 const input = ref('')
+const MAX_DRAFT_LENGTH = 8_000
+const pickerOpen = ref(false)
+const pickerPanel = ref<HTMLElement | null>(null)
+const pickerButton = ref<HTMLElement | null>(null)
+onClickOutside(pickerPanel, () => { pickerOpen.value = false }, { ignore: [pickerButton] })
 /**
  * Composer text direction auto-detects from CONTENT, not the app language:
  * typing Persian starts from the right, typing English from the left — even
@@ -47,6 +55,8 @@ const composerEl = ref<HTMLElement | null>(null)
 const contactOpen = ref(false)
 const timerOpen = ref(false)
 const busy = ref(false)
+const loadingInitial = ref(true)
+const loadFailed = ref(false)
 const loadingOlder = ref(false)
 const hasMore = ref(false)
 const cursor = ref<number | null>(null)
@@ -69,7 +79,7 @@ const scrollToBottom = (smooth = false): void => {
 }
 
 /* ------------------------- desktop auto-focus ------------------------- */
-const { focusNow: focusComposer } = useAutoFocus(() => composerEl.value)
+const { focusNow: focusComposer, resolveElement: resolveComposer } = useAutoFocus(() => composerEl.value)
 useTypeToFocus(() => composerEl.value)
 
 function refocusIfVisible(): void {
@@ -99,19 +109,34 @@ const grouped = computed(() => {
 })
 
 async function loadInitial(): Promise<void> {
+  loadingInitial.value = true
+  loadFailed.value = false
   const unreadBeforeOpen = chats.unreadFor(chatId.value)
-  const page = await measureAsync('chat-open-ready', () => pageMessages(getDb(), chatId.value, { limit: PAGE_SIZE }))
-  messages.value = markRaw(page.rows)
+  let page
+  try {
+    page = await measureAsync('chat-open-ready', () => pageMessages(getDb(), chatId.value, { limit: PAGE_SIZE }))
+  } catch {
+    loadFailed.value = true
+    return
+  } finally {
+    loadingInitial.value = false
+  }
+  if (chatClosed) return
+  // Keep live messages that arrived while IndexedDB was reading the first page.
+  const byId = new Map(page.rows.map((row) => [row.id, row]))
+  for (const row of messages.value) byId.set(row.id, row)
+  messages.value = markRaw([...byId.values()].sort(compareMessages))
   hasMore.value = page.hasMore
   cursor.value = page.cursor
   firstUnreadId.value = unreadBeforeOpen
     ? page.rows.find((m) => m.direction === 'in' && m.state !== 'read')?.id ?? null
     : null
-  await chats.markRead(chatId.value)
-  ui.updateBadge()
   await nextTick()
+  if (chatClosed) return
   scrollToBottom()
   focusComposer()
+  await chats.markRead(chatId.value)
+  void ui.updateBadge()
 }
 
 async function loadOlder(): Promise<void> {
@@ -160,6 +185,8 @@ function patchState(payload: { chatId: string; id: string; state: ChatMessageRow
 const send = async () => {
   const body = input.value.trim()
   if (!body || busy.value) return
+  const messenger = getMessenger()
+  if (!messenger?.outbox) return
   input.value = ''
   const reply = replyTo.value
     ? { id: replyTo.value.id, senderPubkey: replyTo.value.direction === 'out' ? identity.pk : replyTo.value.from, excerpt: excerptOf(replyTo.value) }
@@ -167,13 +194,14 @@ const send = async () => {
   replyTo.value = null
   busy.value = true
   try {
-    await getMessenger()?.sendChat(chatId.value, body, reply)
+    await messenger.sendChat(chatId.value, body, reply)
     // distinct "sent" sound — clearly different from the incoming tone and from
     // system alerts (Settings → Permissions can mute all sounds)
     useSounds().playSent()
     await nextTick()
     focusComposer()
   } catch (e) {
+    if (!input.value) input.value = body
     toast.add({ title: t('errors.generic', { e: String(e) }), color: 'error' })
   } finally {
     busy.value = false
@@ -190,6 +218,12 @@ const onComposerKeydown = (e: KeyboardEvent): void => {
   const target = e.target as HTMLTextAreaElement | null
   if (!target) return
   const composing = e.isComposing || (target as unknown as { composing?: boolean }).composing === true
+  if (composing || e.keyCode === 229) return
+  if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault()
+    void send()
+    return
+  }
   if (e.key === 'ArrowUp' && canStartReplyCycle({ value: input.value, selectionStart: target.selectionStart ?? 0, selectionEnd: target.selectionEnd ?? 0, isComposing: composing })) {
     e.preventDefault()
     const next = cycleReplyTarget(messages.value, replyTo.value?.id ?? null, 'up')
@@ -199,6 +233,20 @@ const onComposerKeydown = (e: KeyboardEvent): void => {
     const next = cycleReplyTarget(messages.value, replyTo.value.id, 'down')
     replyTo.value = next ? messageMap.value.get(next) ?? null : null
   }
+}
+
+async function insertEmoji(emoji: string) {
+  const field = resolveComposer()
+  if (!(field instanceof HTMLTextAreaElement)) return
+  const start = field.selectionStart
+  const end = field.selectionEnd
+  const value = input.value.slice(0, start) + emoji + input.value.slice(end)
+  if (value.length > MAX_DRAFT_LENGTH) return
+  input.value = value
+  pickerOpen.value = false
+  await nextTick()
+  field.focus({ preventScroll: true })
+  field.setSelectionRange(start + emoji.length, start + emoji.length)
 }
 
 /** Jump to the quoted message, loading older pages until it is in the window. */
@@ -223,41 +271,24 @@ async function jumpToReply(id: string | undefined): Promise<void> {
 }
 
 /* ------------------------------ files: attach ----------------------------- */
-/**
- * True while the attach/voice flow is actually usable: messenger + WebRTC +
- * files pipelines exist, ICE is configured and the direct DataChannel to this
- * peer is open (file bytes never ride relays). `directConnected` is REACTIVE —
- * it reads `ui.directPeers`, which the transport updates on every channel
- * open/close/bye.
- *
- * It only drives the button TITLES: the buttons stay ENABLED so that a click
- * can say WHY the action cannot run right now (a dead button explains nothing).
- */
-const canSendFiles = computed(() => {
+/** Prepare attachments locally while the direct connection is negotiated. */
+const canQueueAttachment = (): boolean => {
   const m = getMessenger()
-  return !!m?.webrtc && settings.iceServers.length > 0 && !!m?.files && directConnected.value
-})
-
-/**
- * Live gate for the two live-only actions (attach + voice). Says the honest
- * reason — nothing configured vs the other person is not reachable RIGHT NOW —
- * and re-checks at click time, so a stale flag can never lie to the user.
- */
-const blockLiveAction = (): boolean => {
-  const m = getMessenger()
-  if (!m?.webrtc || !m?.files || settings.iceServers.length === 0) {
+  if (typeof RTCPeerConnection === 'undefined' || settings.iceServers.length === 0) {
     toast.add({ title: t('files.disabledTitle'), description: t('files.disabledNoIce'), color: 'warning' })
-    return true
+    return false
   }
-  if (!m.webrtc.connected(chatId.value)) {
-    toast.add({ title: t('files.bothOnlineRequired'), color: 'warning' })
-    return true
+  if (!m?.files) {
+    toast.add({ title: t('files.waitingDirect'), color: 'neutral' })
+    return false
   }
-  return false
+  m.webrtc?.checkPeer(chatId.value)
+  return true
 }
 const fileInput = ref<HTMLInputElement | null>(null)
 const staged = ref<{ file: File; preview?: string }[]>([])
 const stageCaption = ref('')
+const stageCredit = ref('')
 const stageOpen = ref(false)
 const sendingFiles = ref(false)
 /** live transfer state per message id (drives the bubbles) */
@@ -269,10 +300,17 @@ watch([contactOpen, timerOpen, stageOpen, lightboxSrc], (_next, prev) => {
   if ((pc && !contactOpen.value) || (ptm && !timerOpen.value) || (pst && !stageOpen.value) || (plb && !lightboxSrc.value)) focusComposer()
 })
 
-async function addFiles(files: File[]): Promise<void> {
-  // paste + drag&drop land here directly (no file dialog), so same gate
-  if (blockLiveAction()) return
-  if (!files.length) return
+function clearStaged() {
+  for (const { preview } of staged.value) if (preview) URL.revokeObjectURL(preview)
+  staged.value = []
+  stageCaption.value = ''
+  stageCredit.value = ''
+}
+
+watch(stageOpen, (open) => { if (!open) clearStaged() })
+
+async function addFiles(files: File[], credit = ''): Promise<void> {
+  if (!files.length || !canQueueAttachment()) return
   // hard 5 MB cap — checked on selection, BEFORE the user types any caption
   const oversized = files.filter((f) => f.size > MAX_FILE_BYTES)
   const usable = files.filter((f) => f.size <= MAX_FILE_BYTES)
@@ -294,17 +332,25 @@ async function addFiles(files: File[]): Promise<void> {
     toStage = [new File([blob], `telepatty-files-${new Date().toISOString().slice(0, 10)}.zip`, { type: 'application/zip' })]
   }
 
+  clearStaged()
   staged.value = toStage.map((f) => ({ file: f, preview: f.type.startsWith('image/') ? URL.createObjectURL(f) : undefined }))
-  stageCaption.value = ''
+  stageCredit.value = credit
   stageOpen.value = true
 }
 
 const pickFiles = (): void => {
-  // clicking while the peer is offline must SAY SO (the old `:disabled` produced
-  // a dead button with no explanation): file bytes only move over the direct
-  // DataChannel, so this can never work without both sides online
-  if (blockLiveAction()) return
-  fileInput.value?.click()
+  if (canQueueAttachment()) fileInput.value?.click()
+}
+
+function removeStaged(item: (typeof staged.value)[number]) {
+  if (item.preview) URL.revokeObjectURL(item.preview)
+  staged.value = staged.value.filter((s) => s !== item)
+  if (!staged.value.length) stageOpen.value = false
+}
+
+async function stageGif(file: File, credit: string) {
+  pickerOpen.value = false
+  await addFiles([file], credit)
 }
 
 const onFilePick = (e: Event): void => {
@@ -343,23 +389,20 @@ function onDrop(e: DragEvent): void {
 
 const sendStaged = async (sendOriginal = false) => {
   const m = getMessenger()
-  if (!m || sendingFiles.value) return
+  if (!m || sendingFiles.value || !staged.value.length || !canQueueAttachment()) return
   sendingFiles.value = true
   try {
     for (const s of staged.value) {
       const messageId = await m.sendFileMessage(chatId.value, s.file, {
         name: s.file.name || t('msg.fileLabel'),
         mime: s.file.type || 'application/octet-stream',
-        caption: staged.value.length === 1 ? stageCaption.value : undefined,
+        caption: staged.value.length === 1 ? [stageCaption.value.trim(), stageCredit.value].filter(Boolean).join('\n\n') : undefined,
         sendOriginal,
       })
       // seed the waiting state so the bubble shows honest feedback from the
       // first frame ("waiting for a direct connection" → progress → done/failed)
       if (messageId) transfers.value = { ...transfers.value, [messageId]: { progress: 0, state: 'waiting' } }
     }
-    staged.value.forEach((s) => s.preview && URL.revokeObjectURL(s.preview))
-    staged.value = []
-    stageCaption.value = ''
     stageOpen.value = false
     await nextTick()
     focusComposer()
@@ -379,6 +422,8 @@ const sendStaged = async (sendOriginal = false) => {
  * sent as a `file` message with an audio mime — the bubble renders a player.
  */
 const recording = ref(false)
+const voiceStarting = ref(false)
+let chatClosed = false
 const recSeconds = ref(0)
 let recorder: MediaRecorder | null = null
 let recChunks: Blob[] = []
@@ -389,13 +434,18 @@ const recClock = (s: number): string =>
   `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
 
 const startVoice = async (): Promise<void> => {
-  if (recording.value || busy.value) return
-  // voice is live-only too: explain WHY instead of showing a dead mic button
-  if (blockLiveAction()) return
+  if (recording.value || voiceStarting.value || busy.value || !canQueueAttachment()) return
+  voiceStarting.value = true
   try {
     recStream = await navigator.mediaDevices.getUserMedia({ audio: true })
   } catch {
     toast.add({ title: t('errors.micDenied'), color: 'error' })
+    return
+  } finally {
+    voiceStarting.value = false
+  }
+  if (chatClosed) {
+    cancelVoice()
     return
   }
   try {
@@ -449,7 +499,8 @@ const onVoiceRecorded = async (): Promise<void> => {
   recStream = null
   recording.value = false
   stream?.getTracks().forEach((t) => t.stop())
-  const blob = new Blob(chunks, { type: 'audio/webm' })
+  const mime = recorder?.mimeType || chunks[0]?.type || 'audio/webm'
+  const blob = new Blob(chunks, { type: mime })
   recorder = null
   if (!blob.size) return
   if (blob.size > MAX_FILE_BYTES) {
@@ -460,8 +511,8 @@ const onVoiceRecorded = async (): Promise<void> => {
   if (!m) return
   try {
     const messageId = await m.sendFileMessage(chatId.value, blob, {
-      name: `voice-${new Date().toISOString().slice(0, 10)}.webm`,
-      mime: 'audio/webm',
+      name: `voice-${new Date().toISOString().slice(0, 10)}.${mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm'}`,
+      mime,
     })
     if (messageId) transfers.value = { ...transfers.value, [messageId]: { progress: 0, state: 'waiting' } }
   } catch (e) {
@@ -523,50 +574,27 @@ const clearHistory = async () => {
   messages.value = markRaw([])
 }
 
-/**
- * Presence, REACTIVELY: `ui.directPeers` is maintained by the WebRTC transport
- * (its `onStatus` fires on every DataChannel open/close/bye/drop), so this
- * computed re-evaluates the moment the channel state changes.
- */
 const directConnected = computed(() => ui.directPeers.includes(chatId.value))
-/**
- * Fine-grained presence label. ROOT CAUSE of the "unknown vs. offline" bug:
- * the old label had only two states (connected → online, everything else →
- * "unknown"), and the transport kept zombie peer entries alive after a dead
- * connection, so a genuinely-offline peer sat in "connecting" forever. The
- * transport now exposes `peerState()` — failed connections age out into an
- * honest "offline" after ~45 s, while a never-tried peer is truly "unknown".
- * The 5 s heartbeat below re-evaluates it continuously.
- */
-const peerPresence = ref<'open' | 'connecting' | 'failed' | 'none'>('none')
-function refreshPresence(): void {
-  const m = getMessenger()
-  if (!m?.webrtc) return
-  peerPresence.value = m.webrtc.peerState(chatId.value)
-}
+const presenceNow = ref(Date.now())
+const checkingSince = ref(0)
+const peerOnline = computed(() => directConnected.value || (ui.peerOnlineUntil[chatId.value] ?? 0) > presenceNow.value)
 const peerStatusLabel = computed(() => {
-  if (directConnected.value || peerPresence.value === 'open') return t('chats.online')
-  if (peerPresence.value === 'failed') return t('chats.offline')
-  return t('chats.presenceUnknown')
+  if (peerOnline.value) return t('chats.online')
+  if (!ui.online) return t('chats.presenceNoNetwork')
+  if (ui.transportStatus !== 'connected') return t('chats.presenceChecking')
+  if (checkingSince.value && presenceNow.value - checkingSince.value >= 9_000) return t('chats.presenceUnreachable')
+  return t('chats.presenceChecking')
 })
 
-/** Presence heartbeat: while the chat is open (and visible), re-check the live
- *  channel state every few seconds and re-attempt negotiation when it is gone.
- *  A stale "unknown" therefore self-heals without a page reload. */
-const PRESENCE_TICK_MS = 5_000
 let presenceTimer: ReturnType<typeof setInterval> | null = null
 function presenceCheck(): void {
   if (document.hidden) return
-  const m = getMessenger()
-  if (!m?.webrtc) return
-  refreshPresence()
-  // read the LIVE channel state (never a cached flag)…
-  if (!m.webrtc.connected(chatId.value)) {
-    // …and actively re-establish it (both sides now try; the transport drops
-    // zombie peers so the offer actually goes out again)
-    void m.webrtc.initiate(chatId.value)
-  }
+  presenceNow.value = Date.now()
+  if (!ui.online || ui.transportStatus !== 'connected' || !friend.value) return
+  if (!checkingSince.value) checkingSince.value = presenceNow.value
+  getMessenger()?.webrtc?.checkPeer(chatId.value)
 }
+watch(() => ui.transportStatus, presenceCheck)
 
 async function refreshMessage(id: string): Promise<void> {
   const row = await getDb().messages.get(id)
@@ -637,8 +665,6 @@ onMounted(() => {
       delete next[p.messageId]
       transfers.value = next
       void refreshMessage(p.messageId)
-      // success state (sender side): the transfer finished and was verified
-      if (p.direction === 'out') toast.add({ title: t('files.sent'), color: 'success' })
     }),
     onBus('file-progress', (p: { chatId: string; messageId: string; progress: number; direction?: string }) => {
       if (p.chatId !== chatId.value) return
@@ -662,15 +688,16 @@ onMounted(() => {
     }),
   )
   void loadInitial()
-  void getMessenger()?.webrtc?.initiate(chatId.value)
   presenceCheck()
-  presenceTimer = setInterval(presenceCheck, PRESENCE_TICK_MS)
+  presenceTimer = setInterval(presenceCheck, 3_000)
   document.addEventListener('visibilitychange', presenceCheck)
   window.addEventListener('focus', refocusIfVisible)
   document.addEventListener('visibilitychange', refocusIfVisible)
 })
 
 onBeforeUnmount(() => {
+  chatClosed = true
+  clearStaged()
   chats.closeChat(chatId.value)
   cancelVoice()
   for (const off of busOffs) off()
@@ -699,12 +726,15 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
     </div>
 
     <div class="flex items-center gap-2 p-2 border-b border-(--tp-border)">
-      <UButton icon="i-lucide-arrow-left" to="/" variant="ghost" size="sm" :aria-label="t('nav.back')" class="rtl:rotate-180" />
+      <UButton icon="i-lucide-arrow-left" to="/" variant="ghost" size="sm" :aria-label="t('nav.back')" class="rtl:rotate-180 lg:hidden" />
       <button class="flex items-center gap-2 min-w-0" @click="contactOpen = true">
         <Avatar :pk="chatId" :name="contacts.displayName(chatId)" :size="36" />
         <div class="min-w-0 text-start">
           <p class="font-semibold truncate text-sm">{{ contacts.displayName(chatId) }}</p>
-          <p class="tp-mono text-xs text-dimmed">{{ typing ? t('chats.typing') : peerStatusLabel }}</p>
+          <p class="flex items-center gap-1.5 text-xs" :class="peerOnline ? 'text-primary' : 'text-muted'">
+            <span v-if="peerOnline" class="size-1.5 rounded-full bg-(--tp-accent)" aria-hidden="true" />
+            {{ typing ? t('chats.typing') : peerStatusLabel }}
+          </p>
         </div>
       </button>
       <UBadge v-if="disappearLabel !== t('chats.expireOff')" size="sm" variant="subtle" class="tp-mono">
@@ -724,10 +754,14 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
     <div
       ref="listEl"
       class="flex-1 overflow-y-auto min-h-0 px-3 py-2 flex flex-col"
+      :aria-busy="loadingInitial || loadingOlder"
       @scroll="onListScroll"
       @click.self="focusComposer"
     >
-      <UButton v-if="hasMore" :loading="loadingOlder" variant="ghost" size="xs" icon="i-lucide-arrow-up" class="self-center" @click="loadOlder" />
+      <ActivityLoader v-if="loadingInitial && !messages.length" class="flex-1" />
+      <UButton v-else-if="loadFailed" class="m-auto" variant="soft" icon="i-lucide-refresh-cw" :label="t('common.retry')" @click="loadInitial" />
+      <ActivityLoader v-else-if="loadingOlder" class="h-7 shrink-0" />
+      <UButton v-else-if="hasMore" class="self-center h-7 shrink-0" variant="ghost" size="xs" icon="i-lucide-arrow-up" @click="loadOlder" />
       <template v-for="g in grouped" :key="g.day">
         <div class="text-center my-2">
           <span class="tp-mono text-xs text-dimmed tp-panel px-2 py-1">{{ g.day }}</span>
@@ -767,63 +801,76 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
         :label="String(newMessageCount)"
         @click="scrollToBottom(true)"
       />
-      <div v-if="friend" class="p-2 border-t border-(--tp-border) flex flex-col gap-1">
+      <div v-if="friend" class="tp-compose-surface">
         <!-- reply bar: sender + excerpt + cancel -->
-        <div v-if="replyTo" class="flex items-center gap-2 text-xs tp-panel p-1.5">
+        <div v-if="replyTo" class="flex items-center gap-2 text-xs border-s-2 border-(--tp-accent) px-2 py-1.5">
           <UIcon name="i-lucide-reply" />
           <span class="tp-mono text-[10px] text-(--tp-accent) shrink-0">{{ replyBarName }}</span>
           <span class="truncate flex-1">{{ replyBarExcerpt }}</span>
           <UButton icon="i-lucide-x" size="xs" variant="ghost" :aria-label="t('common.cancel')" @click="replyTo = null" />
         </div>
         <div v-if="contacts.blockedPks.has(chatId)" class="text-center text-xs text-error tp-mono py-2">{{ t('chats.blockedNotice') }}</div>
-        <div v-else class="flex items-end gap-1">
-          <UButton
-            icon="i-lucide-paperclip"
-            variant="ghost"
-            size="sm"
-            class="shrink-0"
-            :title="canSendFiles ? t('files.attach') : t('files.bothOnlineRequired')"
-            :aria-label="t('files.attach')"
-            @click="pickFiles"
-          />
-          <!-- voice recording: replaces the composer while active -->
-          <div v-if="recording" class="flex items-center gap-2 flex-1 min-w-0 tp-panel px-2 py-1.5">
-            <span class="size-2 rounded-full bg-error animate-pulse shrink-0" aria-hidden="true" />
-            <span class="tp-mono text-xs shrink-0">{{ recClock(recSeconds) }}</span>
-            <span class="flex-1 min-w-0 text-xs text-dimmed truncate">{{ t('msg.recording') }}</span>
-            <UButton icon="i-lucide-trash-2" size="xs" variant="ghost" color="error" :aria-label="t('common.delete')" @click="cancelVoice" />
-            <UButton icon="i-lucide-send" size="xs" color="primary" :aria-label="t('common.send')" @click="stopVoice" />
+        <div v-else class="relative">
+          <div v-if="recording" class="tp-compose-row">
+            <button type="button" class="tp-compose-action text-error" :aria-label="t('common.delete')" @click="cancelVoice">
+              <UIcon name="i-lucide-trash-2" class="size-5" />
+            </button>
+            <div class="flex min-w-0 flex-1 items-center gap-2 text-sm self-center">
+              <span class="size-2 shrink-0 rounded-full bg-error animate-pulse" aria-hidden="true" />
+              <span class="tp-mono shrink-0">{{ recClock(recSeconds) }}</span>
+              <span class="truncate text-muted">{{ t('msg.recording') }}</span>
+            </div>
+            <button type="button" class="tp-compose-action tp-compose-send" :aria-label="t('common.send')" @click="stopVoice">
+              <UIcon name="i-lucide-send" class="size-5 rtl:-scale-x-100" />
+            </button>
           </div>
-          <form v-else ref="composerEl" class="flex items-end gap-2 flex-1 min-w-0" @submit.prevent="send">
+          <form v-else ref="composerEl" class="tp-compose-row" @click.self="resolveComposer()?.focus()" @submit.prevent="send" @keydown.esc="pickerOpen = false">
+            <button type="button" class="tp-compose-action" :aria-label="t('files.attach')" :title="t('files.attach')" @click="pickFiles">
+              <UIcon name="i-lucide-paperclip" class="size-6" />
+            </button>
             <UTextarea
               v-model="input"
               :placeholder="t('msg.placeholder')"
+              :aria-label="t('msg.placeholder')"
+              variant="none"
               autoresize
               :rows="1"
               :maxrows="6"
-              class="flex-1 min-w-0"
-              :maxlength="8000"
+              :maxlength="MAX_DRAFT_LENGTH"
               :dir="inputDir"
-              @keydown.enter.exact.prevent="send"
+              class="min-w-0 flex-1 self-center"
+              :ui="{ base: 'resize-none rounded-none border-0 shadow-none px-1 py-2 text-base leading-6' }"
               @keydown="onComposerKeydown"
               @paste="onPaste"
             />
-            <!-- mic: never disabled — voice is live-only, so the CLICK explains
-                 that the other person has to be online right now -->
-            <UButton
-              v-if="!input.trim()"
-              icon="i-lucide-mic"
-              variant="ghost"
-              size="sm"
-              class="shrink-0"
-              :title="canSendFiles ? t('msg.voice') : t('files.bothOnlineRequired')"
-              :aria-label="t('msg.voice')"
-              @click="startVoice"
-            />
-            <!-- RTL: the paper plane is MIRRORED (not rotated) — rotating a diagonal
-                 glyph 180° would point it down-left instead of up-left -->
-            <UButton v-if="input.trim()" type="submit" icon="i-lucide-send" :disabled="busy" :loading="busy" aria-label="send" class="rtl:-scale-x-100" />
+            <button
+              ref="pickerButton"
+              type="button"
+              class="tp-compose-action"
+              :aria-label="t('picker.title')"
+              :title="t('picker.title')"
+              :aria-expanded="pickerOpen"
+              aria-controls="chat-media-picker"
+              @click="pickerOpen = !pickerOpen"
+            >
+              <UIcon name="i-lucide-smile" class="size-6" />
+            </button>
+            <button v-if="input.trim()" type="submit" class="tp-compose-action tp-compose-send" :disabled="busy" :aria-label="t('common.send')">
+              <UIcon name="i-lucide-send" class="size-5 rtl:-scale-x-100" />
+            </button>
+            <button v-else type="button" class="tp-compose-action" :disabled="voiceStarting" :aria-label="t('msg.voice')" :title="t('msg.voice')" @click="startVoice">
+              <UIcon name="i-lucide-mic" class="size-6" />
+            </button>
           </form>
+          <div
+            v-if="pickerOpen"
+            id="chat-media-picker"
+            ref="pickerPanel"
+            class="tp-compose-panel"
+            @keydown.esc.stop="pickerOpen = false; pickerButton?.focus()"
+          >
+            <ChatMediaPicker @emoji="insertEmoji" @gif="stageGif" />
+          </div>
         </div>
         <input ref="fileInput" type="file" multiple class="hidden" @change="onFilePick">
       </div>
@@ -840,18 +887,20 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
               <p class="text-sm truncate">{{ s.file.name }}</p>
               <p class="tp-mono text-[10px] text-dimmed">{{ fmt.digits(`${(s.file.size / (1024 * 1024)).toFixed(2)} MB`) }}</p>
             </div>
-            <UButton icon="i-lucide-x" size="xs" variant="ghost" :aria-label="t('common.delete')" @click="staged = staged.filter((x) => x !== s)" />
+            <UButton icon="i-lucide-x" size="xs" variant="ghost" :aria-label="t('common.delete')" @click="removeStaged(s)" />
           </div>
           <p class="text-[10px] text-dimmed tp-mono">{{ t('files.maxHint') }}</p>
+          <p v-if="!directConnected" class="text-xs text-muted">{{ t('files.waitingDirect') }}</p>
+          <p v-if="stageCredit" class="text-xs text-muted whitespace-pre-line" dir="auto">{{ stageCredit }}</p>
           <UTextarea v-model="stageCaption" :placeholder="t('msg.placeholder')" autoresize :rows="1" :maxrows="4" />
-          <p v-if="staged.some((s) => s.file.type.startsWith('image/'))" class="text-[10px] text-dimmed">{{ t('files.reencodeNote') }}</p>
+          <p v-if="staged.some((s) => s.file.type.startsWith('image/') && s.file.type !== 'image/gif')" class="text-[10px] text-dimmed">{{ t('files.reencodeNote') }}</p>
         </div>
       </template>
       <template #footer>
         <div class="flex gap-2 w-full">
           <UButton :label="t('common.send')" color="primary" class="flex-1" :loading="sendingFiles" @click="sendStaged(false)" />
           <UButton
-            v-if="staged.length === 1 && staged[0]?.file.type.startsWith('image/')"
+            v-if="staged.length === 1 && staged[0]?.file.type.startsWith('image/') && staged[0]?.file.type !== 'image/gif'"
             :label="t('files.sendOriginal')"
             variant="soft"
             :title="t('files.originalNote')"
@@ -895,3 +944,66 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
     </UModal>
   </div>
 </template>
+
+<style scoped>
+.tp-compose-surface {
+  background: var(--tp-panel);
+  padding: 0.25rem 0.375rem max(0.25rem, env(safe-area-inset-bottom));
+}
+
+.tp-compose-row :deep(textarea),
+.tp-compose-row :deep(textarea:focus),
+.tp-compose-row :deep(textarea:focus-visible) {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  outline: none;
+  caret-color: currentColor;
+}
+
+.tp-compose-row {
+  display: flex;
+  min-height: 44px;
+  align-items: flex-end;
+  gap: 0.125rem;
+}
+
+.tp-compose-action {
+  display: grid;
+  width: 44px;
+  min-height: 44px;
+  flex: none;
+  place-items: center;
+  border-radius: 0.55rem;
+  color: var(--ui-text-muted);
+  transition: background-color 140ms, color 140ms;
+}
+
+.tp-compose-action:hover,
+.tp-compose-action[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--tp-accent) 9%, transparent);
+  color: var(--ui-text);
+}
+
+.tp-compose-action:focus-visible {
+  outline: 2px solid var(--tp-accent);
+  outline-offset: -2px;
+}
+
+.tp-compose-action:disabled {
+  opacity: 0.45;
+}
+
+.tp-compose-send,
+.tp-compose-send:hover {
+  color: var(--tp-accent);
+}
+
+.tp-compose-panel {
+  position: absolute;
+  z-index: 25;
+  inset-inline-end: 0.25rem;
+  inset-block-end: calc(100% + 0.5rem);
+  width: min(25rem, calc(100% - 0.5rem));
+}
+</style>

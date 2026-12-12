@@ -1,5 +1,6 @@
 <script setup lang="ts">
 const { t } = useI18n()
+const ui = useUiStore()
 const identity = useIdentityStore()
 
 const sections = computed(() => [
@@ -53,10 +54,12 @@ usePageTitle(() => t('settings.title'))
           :class="s.key === 'danger' ? 'text-error' : ''"
           :ui="{ leadingIcon: 'size-5 shrink-0', label: 'text-sm font-medium truncate', trailingIcon: 'size-4 shrink-0 text-dimmed rtl:rotate-180' }"
           :icon="s.icon"
-          :label="t(`settings.sections.${s.key}`)"
           trailing-icon="i-lucide-chevron-right"
           trailing
-        />
+        >
+          <span class="truncate">{{ t(`settings.sections.${s.key}`) }}</span>
+          <NavBadge v-if="s.key === 'install' && ui.updateReady" :count="1" :title="t('notifications.updateReady')" />
+        </UButton>
       </div>
     </div>
   </div>

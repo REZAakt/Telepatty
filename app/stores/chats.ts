@@ -173,7 +173,6 @@ export const useChatsStore = defineStore('chats', {
      * patch reaches this store through the bus in the same tick.
      */
     async markRead(chatId: string): Promise<void> {
-      this.openChatId = chatId
       // the messenger owns the whole flow: one transaction drains the counter and
       // flips incoming rows to `read`, then it sends a receipt per flipped id
       const messenger = getMessenger()

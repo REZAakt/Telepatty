@@ -41,15 +41,19 @@ export const useContactsStore = defineStore('contacts', {
     },
     async putFriend(row: FriendRow): Promise<void> {
       const db = getDb()
-      await db.friends.put(row)
+      const saved = { ...row, relays: row.relays ? [...row.relays] : undefined }
+      await db.friends.put(saved)
       const i = this.friends.findIndex((f) => f.pk === row.pk)
-      if (i >= 0) this.friends.splice(i, 1, row)
-      else this.friends.push(row)
+      if (i >= 0) this.friends.splice(i, 1, saved)
+      else this.friends.push(saved)
     },
-    async ensureFriend(pk: string, name?: string): Promise<void> {
+    async ensureFriend(pk: string, name?: string, relays?: string[]): Promise<void> {
       const existing = this.friend(pk)
-      if (existing) return
-      await this.putFriend({ pk, name, addedAt: Date.now(), verified: false, pinned: false, archived: false })
+      if (existing) {
+        if (relays?.length && relays.join('\n') !== existing.relays?.join('\n')) await this.putFriend({ ...existing, relays })
+        return
+      }
+      await this.putFriend({ pk, name, relays, addedAt: Date.now(), verified: false, pinned: false, archived: false })
     },
     async rename(pk: string, nickname: string): Promise<void> {
       const f = this.friend(pk)

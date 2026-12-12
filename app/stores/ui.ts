@@ -1,3 +1,4 @@
+import { emitBus } from '~~/core/bus'
 import { defineStore } from 'pinia'
 import { setUiStoreRef } from '../services/messenger'
 import { useContactsStore } from './contacts'
@@ -18,9 +19,13 @@ function tSafe(key: string, params?: Record<string, unknown>): string {
   }
 }
 
-async function notify(opts: { title: string; body: string; chatId: string }): Promise<void> {
+async function announce(title: string, body: string, to: string): Promise<void> {
+  if (!document.hidden) {
+    emitBus('notice', { title, body, to })
+    return
+  }
   const { useNotifications } = await import('../composables/useNotifications')
-  await useNotifications().show(opts)
+  await useNotifications().show({ title, body, to })
 }
 
 async function setBadge(n: number): Promise<void> {
@@ -38,6 +43,7 @@ export const useUiStore = defineStore('ui', {
     transportStatus: 'disconnected' as 'disconnected' | 'connecting' | 'connected',
     webrtcStatus: 'disconnected' as 'disconnected' | 'connecting' | 'connected',
     directPeers: [] as string[],
+    peerOnlineUntil: {} as Record<string, number>,
     /** navigator.onLine — seeded at boot, kept fresh by the online/offline events */
     online: true,
     /** single-tab lock */
@@ -69,6 +75,8 @@ export const useUiStore = defineStore('ui', {
         set directPeers(v: string[]) {
           self.directPeers = v
         },
+        setPeerPresence: (pk, until) => { self.peerOnlineUntil[pk] = until },
+        clearPeerPresence: () => { self.peerOnlineUntil = {} },
         notifyIncoming: (env: Envelope, live?: boolean) => void self.onIncoming(env, live),
         notifyFriendRequest: (env: Envelope) => void self.onFriendRequest(env),
         notifyFriendAccepted: (env: Envelope) => void self.onFriendAccepted(env),
@@ -84,7 +92,7 @@ export const useUiStore = defineStore('ui', {
       const contacts = useContactsStore()
       const settings = useSettingsStore()
       const chats = useChatsStore()
-      await this.updateBadge()
+      void this.updateBadge()
       if (!live) return
       // user opt-out: no message notifications at all (Settings → Permissions)
       if (!settings.notifMessages) return
@@ -94,36 +102,27 @@ export const useUiStore = defineStore('ui', {
       // honest preview: file metadata instead of nothing, hidden content stays hidden
       const rawBody = env.file ? `${env.file.name}` : env.body ?? ''
       const body = settings.notifHideContent ? '· · ·' : rawBody || tSafe('notifications.newMessage')
-      // distinct message-received sound (iPhone/iMessage-style) — different from
-      // the system `alert` used for friend requests/updates
-      await (await sounds()).playIncoming()
-      // in-app banner/toast with a tap-to-open action (works while the tab is visible)
-      try {
-        const toast = useToast()
-        toast.add({
-          title: name || short(env.from),
-          description: body,
-          color: 'primary',
-          icon: 'i-lucide-message-square',
-          actions: [{ label: tSafe('common.open'), onClick: () => void navigateTo(`/chat/${env.from}`) }],
-        })
-      } catch {
-        /* no toast context (e.g. early boot) — the badge still updates */
-      }
-      // system notification only when the tab is NOT visible (no push server:
-      // works while the app is open/alive in the background, honestly)
-      const hidden = document.hidden || document.visibilityState === 'hidden'
-      if (hidden) await notify({ title: name || short(env.from), body, chatId: env.from })
+      await Promise.all([
+        announce(name || short(env.from), body, `/chat/${env.from}`),
+        sounds().then((audio) => audio.playIncoming()),
+      ])
     },
     async onFriendRequest(env: Envelope): Promise<void> {
-      await (await sounds()).playAlert()
-      await notify({ title: env.name ?? short(env.from), body: 'friend request', chatId: '' })
-      await this.updateBadge()
+      const name = env.name || short(env.from)
+      await Promise.all([
+        announce('Telepatty', tSafe('notifications.friendRequest', { name }), '/friends?tab=requests'),
+        sounds().then((audio) => audio.playAlert()),
+        this.updateBadge(),
+      ])
     },
     async onFriendAccepted(env: Envelope): Promise<void> {
-      await (await sounds()).playAlert()
-      await notify({ title: env.name ?? short(env.from), body: 'accepted your request', chatId: '' })
-      await this.updateBadge()
+      if (useChatsStore().openChatId === env.from) return
+      const name = env.name || short(env.from)
+      await Promise.all([
+        announce('Telepatty', tSafe('notifications.friendAccepted', { name }), `/chat/${env.from}`),
+        sounds().then((audio) => audio.playAlert()),
+        this.updateBadge(),
+      ])
     },
     async updateBadge(): Promise<void> {
       const unread = useChatsStore().totalUnread

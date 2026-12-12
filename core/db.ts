@@ -26,6 +26,8 @@ export interface FriendRow {
   pk: string
   /** label from the invite (unverified) */
   name?: string
+  /** Relays advertised by this contact for receiving encrypted signals. */
+  relays?: string[]
   /** local nickname set by the user */
   nickname?: string
   phone?: string

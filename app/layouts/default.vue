@@ -4,6 +4,7 @@ import {
   CONNECTION_LABEL_KEY,
   connectionState,
 } from "~~/core/connection";
+import { onBus } from "~~/core/bus";
 import { getMessenger } from "../services/messenger";
 
 const ui = useUiStore();
@@ -91,7 +92,61 @@ const nav = [
 // on phones an open chat owns the whole screen: the bottom nav would sit on top of
 // the composer, so it slides away (Telegram does the same)
 const route = useRoute();
+const contacts = useContactsStore();
+const counts = computed<Record<string, number>>(() => ({
+  "/": chats.totalUnread,
+  "/friends": contacts.incomingRequests.length,
+  "/settings": Number(ui.updateReady),
+}));
+
+const toast = useToast();
+let currentNotice: { id: string | number; to: string } | undefined;
+onScopeDispose(onBus("notice", ({ title, body, to }) => {
+  if (route.fullPath === to || !identity.ready) return;
+  const { id } = toast.add({
+    title,
+    description: body,
+    icon: to.startsWith("/chat/") ? "i-lucide-message-square" : "i-lucide-users",
+    ui: { title: "truncate", description: "line-clamp-2 break-all" },
+    onClick: (item) => {
+      toast.remove(item.id);
+      void router.push(to);
+    },
+  });
+  currentNotice = { id, to };
+}));
+watch([() => route.fullPath, () => chats.openChatId, () => identity.ready], ([path, peer, ready]) => {
+  if (currentNotice && (!ready || currentNotice.to === path || currentNotice.to === `/chat/${peer}`)) {
+    toast.remove(currentNotice.id);
+    currentNotice = undefined;
+  }
+});
+
+watch(
+  () => ui.updateReady,
+  (ready) => {
+    if (!ready) return
+    // a system alert (distinct from the message in/out tones)
+    void useSounds().playAlert()
+    toast.add({
+      title: t('update.banner'),
+      description: t('notifications.updateBody'),
+      onClick: (item) => {
+        toast.remove(item.id)
+        void router.push('/settings/install')
+      },
+      color: 'primary',
+      actions: [
+        // single update path: useInstall holds the updater UpdateWatcher registered
+        { label: t('update.now'), onClick: () => void install.applyUpdate() },
+        { label: t('update.dismiss'), onClick: () => void 0 },
+      ],
+    })
+  },
+)
+
 const inChat = computed(() => route.path.startsWith("/chat/"));
+const inChatWorkspace = computed(() => route.path === "/" || inChat.value);
 const inAccountFlow = computed(() => ["/onboarding", "/lock"].includes(route.path.replace(/\/$/, "")));
 const currentNav = (to: string) => {
   if (route.path === to || route.path === `${to}/`) return "page";
@@ -149,14 +204,9 @@ const currentNav = (to: string) => {
         @click="refreshConnection"
       />
       <div class="flex-1" />
-      <UBadge
-        v-if="chats.totalUnread && !inAccountFlow"
-        color="error"
-        size="sm"
-        :class="{ 'hidden md:inline-flex': !inChat }"
-      >
-        {{ chats.totalUnread }}
-      </UBadge>
+      <NuxtLink v-if="chats.totalUnread && !inAccountFlow" to="/" :class="[inChat ? 'inline-flex' : 'hidden', sidebarOpen ? 'md:hidden' : 'md:inline-flex']" :aria-label="t('nav.chats')">
+        <NavBadge :count="chats.totalUnread" />
+      </NuxtLink>
       <UButton
         v-if="identity.hasLock && !identity.locked"
         icon="i-lucide-lock"
@@ -165,13 +215,15 @@ const currentNav = (to: string) => {
         :aria-label="t('lock.title')"
         @click="lockApp"
       />
-      <NuxtLink to="/settings"
+      <NuxtLink to="/settings" class="relative"
         ><UButton
           icon="i-lucide-settings"
           variant="ghost"
           size="sm"
           :aria-label="t('nav.settings')"
-      /></NuxtLink>
+      />
+        <span v-if="ui.updateReady" class="absolute end-0 top-0 size-2 rounded-full bg-error" :aria-label="t('notifications.updateReady')" />
+      </NuxtLink>
     </header>
 
     <div class="flex flex-1 min-h-0">
@@ -188,13 +240,17 @@ const currentNav = (to: string) => {
           :to="n.to"
           :icon="n.icon"
           :label="t(n.label)"
-          :variant="$route.path === n.to ? 'soft' : 'ghost'"
-          :color="$route.path === n.to ? 'primary' : 'neutral'"
+          :variant="currentNav(n.to) || (n.to === '/' && inChat) ? 'soft' : 'ghost'"
+          :color="currentNav(n.to) || (n.to === '/' && inChat) ? 'primary' : 'neutral'"
           class="justify-start"
           block
-        />
+        >
+          <template #trailing>
+            <NavBadge :count="counts[n.to] || 0" class="ms-auto" />
+          </template>
+        </UButton>
         <div class="flex-1" />
-        <div class="tp-mono text-[10px] text-dimmed px-2">{{ appVersion }}</div>
+        <div dir="ltr" class="tp-mono text-[11px] text-dimmed px-2 self-start">ver {{ appVersion }}</div>
         <!-- drag handle -->
         <div
           class="absolute top-0 bottom-0 end-0 w-1.5 cursor-col-resize touch-none hover:bg-(--tp-accent)/20 transition-colors"
@@ -202,6 +258,14 @@ const currentNav = (to: string) => {
           @pointerdown="onResizeStart"
         />
       </nav>
+
+      <aside
+        v-if="inChatWorkspace"
+        class="hidden lg:flex w-[clamp(16rem,26vw,24rem)] shrink-0 flex-col border-e border-(--tp-border) bg-(--tp-panel)/45"
+        :aria-label="t('chats.title')"
+      >
+        <ChatList :focus-search="!inChat" />
+      </aside>
 
       <main class="flex-1 min-w-0 flex flex-col min-h-0">
         <slot />
@@ -222,16 +286,11 @@ const currentNav = (to: string) => {
           :aria-current="currentNav(n.to)"
           class="tp-mobile-nav-link"
         >
-          <span class="tp-mobile-nav-icon" aria-hidden="true">
+          <span class="tp-mobile-nav-icon">
             <UIcon :name="n.icon" class="size-5" />
-            <span v-if="n.to === '/' && chats.totalUnread" class="tp-mobile-nav-badge">
-              {{ chats.totalUnread > 99 ? '99+' : chats.totalUnread }}
-            </span>
+            <NavBadge :count="counts[n.to] || 0" class="absolute -top-1 -end-2" />
           </span>
           <span>{{ t(n.label) }}</span>
-          <span v-if="n.to === '/' && chats.totalUnread" class="sr-only">
-            {{ t('chats.unreadDivider') }} {{ chats.totalUnread }}
-          </span>
         </NuxtLink>
       </div>
     </nav>
@@ -312,18 +371,4 @@ const currentNav = (to: string) => {
   background: color-mix(in srgb, var(--tp-accent) 15%, transparent);
 }
 
-.tp-mobile-nav-badge {
-  position: absolute;
-  inset-block-start: -0.2rem;
-  inset-inline-end: -0.3rem;
-  min-width: 0.9rem;
-  padding-inline: 0.15rem;
-  border: 1px solid var(--tp-panel);
-  border-radius: 999px;
-  background: var(--ui-error);
-  color: var(--ui-bg);
-  font-size: 0.625rem;
-  line-height: 0.8rem;
-  font-variant-numeric: tabular-nums;
-}
 </style>

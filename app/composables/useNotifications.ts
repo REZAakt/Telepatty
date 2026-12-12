@@ -2,7 +2,7 @@
 export interface ShowOpts {
   title: string
   body: string
-  chatId?: string
+  to: string
 }
 
 export const useNotifications = () => {
@@ -35,14 +35,16 @@ export const useNotifications = () => {
   const show = async (opts: ShowOpts): Promise<void> => {
     if (!supported || Notification.permission !== 'granted') return
     const reg = await registration()
-    const payload = { body: opts.body, icon: '/icons/icon-192.png', tag: opts.chatId || 'tp', data: { chatId: opts.chatId } }
+    const payload = { body: opts.body, icon: '/icons/icon-192.png', tag: 'telepatty-incoming', data: { to: opts.to } }
     if (reg) {
       await reg.showNotification(opts.title, payload)
     } else {
+      const router = useRouter()
       const n = new Notification(opts.title, payload)
       n.onclick = () => {
         window.focus()
         n.close()
+        void router.push(opts.to)
       }
     }
   }
@@ -59,13 +61,11 @@ export const useNotifications = () => {
 
   const navigateFromNotification = (): void => {
     if (!import.meta.client) return
-    navigator.serviceWorker?.addEventListener('notificationclick', (event: Event) => {
-      const e = event as NotificationEvent
-      e.notification.close()
-      const chatId = e.notification.data?.chatId
-      event.preventDefault?.()
-      if (chatId) window.location.assign(`#/chat/${chatId}`)
-      else window.focus()
+    const router = useRouter()
+    navigator.serviceWorker?.addEventListener('message', ({ data }) => {
+      if (data?.type === 'telepatty-notification' && typeof data.to === 'string') {
+        void router.push(data.to)
+      }
     })
   }
 

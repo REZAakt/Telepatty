@@ -12,6 +12,7 @@
     "Magazine": "Magazine"
   },
   "common": {
+    "loading": "Loading…",
     "copy": "Copy",
     "copied": "Copied",
     "share": "Share",
@@ -101,9 +102,31 @@
     "online": "online",
     "connecting": "connecting",
     "offline": "offline",
-    "presenceUnknown": "unknown",
+    "presenceChecking": "Checking availability…",
+    "presenceUnreachable": "No response yet",
+    "presenceNoNetwork": "Your connection is offline",
+    "selectConversation": "Choose a conversation to start chatting.",
     "disappearingTitle": "Disappearing timer",
     "pinLimit": "You can pin up to {n} chats — unpin one first."
+  },
+  "picker": {
+    "title": "Emoji and GIFs",
+    "emoji": "Emoji",
+    "gif": "GIFs",
+    "faces": "Smileys",
+    "gestures": "Gestures",
+    "symbols": "Symbols",
+    "nature": "Animals and objects",
+    "search": "Search GIFs",
+    "find": "Search",
+    "cats": "Cats",
+    "dance": "Dance",
+    "celebrate": "Celebrate",
+    "loading": "Loading GIFs…",
+    "empty": "No GIFs found for this search.",
+    "searchFailed": "Couldn’t load GIFs. Try again.",
+    "downloadFailed": "Couldn’t prepare this GIF.",
+    "source": "GIF search uses Wikimedia Commons."
   },
   "msg": {
     "placeholder": "Message",

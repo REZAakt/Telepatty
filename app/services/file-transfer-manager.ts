@@ -23,7 +23,7 @@ import {
   DEFAULT_CHUNK_SIZE,
   type SenderChannel,
 } from '~~/core/file-transfer'
-import { isReceivableSize, sanitizeFileName } from '~~/core/files'
+import { BUFFER_LOW_WATERMARK, isReceivableSize, sanitizeFileName } from '~~/core/files'
 import { messageFromEnvelope, putMessage } from '~~/core/chat-store'
 import { emitBus } from '~~/core/bus'
 
@@ -52,6 +52,7 @@ export interface FileTransferDeps {
   send: (env: Envelope) => Promise<boolean>
   /** is the direct DataChannel to this peer open? */
   isDirect: (peerPk: string) => boolean
+  bufferedAmount?: (peerPk: string) => number
   /** send one raw chunk frame over the peer channel */
   rawSend: (peerPk: string, raw: string) => boolean
   onChannelOpen: (cb: (peerPk: string, open: boolean) => void) => void
@@ -116,6 +117,9 @@ export class FileTransferManager {
       if (!open) return
       for (const [, s] of this.senders) {
         if (s.chatId === pk) s.sender.resume()
+      }
+      for (const [transferId, receiver] of this.receivers) {
+        if (receiver.chatId === pk) void this.acceptFile(pk, transferId, receiver)
       }
     })
     deps.onBufferLow((pk) => {
@@ -224,15 +228,14 @@ export class FileTransferManager {
     emitBus('file-stored', { chatId: opts.chatId, messageId: row.id, fileId: transferId, direction: 'out' })
     row.fileId = transferId
     await putMessage(this.deps.db, row, { countUnread: false })
-    this.outBytes.set(transferId, new Uint8Array(await opts.blob.arrayBuffer()))
     return { id: row.id, transferId }
   }
 
 
   /** Receiver accepted (or resumed): start/continue streaming the bytes. */
-  private async startSender(transferId: string, ack: FileAck): Promise<void> {
+  private async startSender(peerPk: string, transferId: string, ack: FileAck): Promise<void> {
     const fileRow = await this.deps.db.files.get(transferId)
-    if (!fileRow?.messageId) return
+    if (!fileRow?.messageId || fileRow.direction !== 'out' || fileRow.chatId !== peerPk) return
     const msg = await this.deps.db.messages.get(fileRow.messageId)
     if (!msg?.fileMeta) return
     const meta: FileMeta = msg.fileMeta
@@ -248,14 +251,14 @@ export class FileTransferManager {
     const chatId = fileRow.chatId
     const channel: SenderChannel = {
       sendChunk: (tid, i, chunk) => this.deps.rawSend(chatId, encodeChunkFrame(tid, i, chunk)),
-      canSend: () => this.deps.isDirect(chatId),
+      canSend: () => this.deps.isDirect(chatId) && (this.deps.bufferedAmount?.(chatId) ?? 0) < BUFFER_LOW_WATERMARK,
     }
     const sender = new FileSender({
       meta,
       bytes,
       channel,
       onProgress: (sent, total) => {
-        emitBus('file-progress', { chatId, messageId: fileRow.messageId!, progress: sent / total, direction: 'out' })
+        emitBus('file-progress', { chatId, messageId: fileRow.messageId!, progress: Math.min(0.99, sent / total), direction: 'out' })
       },
       onDone: () => {
         this.outBytes.delete(transferId)
@@ -276,22 +279,30 @@ export class FileTransferManager {
   /** A chat envelope carrying file metadata just arrived (normal receive path). */
   async onIncomingFileMessage(env: Envelope): Promise<void> {
     const meta = env.file
-    if (!meta) return
-    // auto-download images from friends; everything else is tap-to-download
-    const auto = this.deps.autoDownloadImages() && this.deps.isFriend(env.from)
-    if (auto || this.deps.isDirect(env.from)) {
-      await this.deps.send(
-        fileAckEnvelope({ from: this.deps.myPk(), to: env.from, ack: { transferId: meta.transferId, accept: true } }, this.deps.clock, this.deps.lamport),
-      )
-    }
-    // chunks may start arriving before the ack round-trip completes
-    this.receivers.set(meta.transferId, {
+    if (!meta || this.receivers.has(meta.transferId)) return
+    // Install the receiver before ACK: an open channel can deliver the first
+    // chunk as soon as the peer reads the ACK.
+    const receiver = {
       chatId: env.from,
       messageId: env.id,
       receiver: new FileReceiver(meta),
       lastAcked: -1,
       expireAt: env.expireAt,
-    })
+    }
+    this.receivers.set(meta.transferId, receiver)
+    // auto-download images from friends; everything else is tap-to-download
+    const auto = meta.mime.startsWith('image/') && this.deps.autoDownloadImages() && this.deps.isFriend(env.from)
+    if (auto || this.deps.isDirect(env.from)) {
+      await this.acceptFile(env.from, meta.transferId, receiver)
+    }
+  }
+
+  private async acceptFile(pk: string, transferId: string, receiver: ReceiveState): Promise<void> {
+    await this.deps.send(fileAckEnvelope({
+      from: this.deps.myPk(),
+      to: pk,
+      ack: { transferId, accept: true, resumeFrom: receiver.receiver.contiguousIndex },
+    }, this.deps.clock, this.deps.lamport))
   }
 
   /** Incoming `file` metadata envelope (dedicated type; E2EE like chat). */
@@ -312,10 +323,10 @@ export class FileTransferManager {
     if (!ack) return
     const state = this.senders.get(ack.transferId)
     if (state) {
-      state.sender.onAck(ack)
+      if (state.chatId === env.from) state.sender.onAck(ack)
       return
     }
-    if (ack.accept) void this.startSender(ack.transferId, ack)
+    if (ack.accept) void this.startSender(env.from, ack.transferId, ack)
   }
 
   /** Peer cancelled the transfer. */
@@ -323,12 +334,12 @@ export class FileTransferManager {
     const transferId = env.fileAck?.transferId
     if (!transferId) return
     const send = this.senders.get(transferId)
-    if (send) {
+    if (send?.chatId === env.from) {
       send.sender.cancel()
       this.senders.delete(transferId)
       emitBus('file-failed', { chatId: send.chatId, messageId: send.messageId, reason: 'cancelled', direction: 'out' })
     }
-    this.receivers.delete(transferId)
+    if (this.receivers.get(transferId)?.chatId === env.from) this.receivers.delete(transferId)
   }
 
 
@@ -340,7 +351,7 @@ export class FileTransferManager {
     if (!recv) {
       // chunks arrived without ack bookkeeping — rebuild from the message row
       const msg = await this.deps.db.messages.get(frame.transferId)
-      if (!msg?.fileMeta) return
+      if (!msg?.fileMeta || msg.direction !== 'in' || msg.chatId !== peerPk) return
       recv = {
         chatId: msg.chatId,
         messageId: msg.id,
@@ -350,6 +361,7 @@ export class FileTransferManager {
       }
       this.receivers.set(frame.transferId, recv)
     }
+    if (recv.chatId !== peerPk) return
     const verdict = recv.receiver.onChunk(frame.i, chunkFrameBytes(frame))
     if ('rejected' in verdict) {
       await this.deps.send(

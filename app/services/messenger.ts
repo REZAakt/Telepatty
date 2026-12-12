@@ -10,7 +10,7 @@ import {
   type ReceiveMeta,
 } from '~~/core/router'
 import { NostrTransport } from '~~/core/nostr-transport'
-import { WebRtcTransport } from '~~/core/webrtc-transport'
+import { isFreshPeerSignal, WebRtcTransport } from '~~/core/webrtc-transport'
 import { Outbox, toEnvelope } from '~~/core/outbox'
 import { IncomingTrafficLimiter, validateIncoming } from '~~/core/receive'
 import { RequestRateLimiter } from '~~/core/invites'
@@ -122,9 +122,9 @@ export class Messenger {
       iceServers: settings.iceServers,
       iceTransportPolicy: settings.webrtcMode === 'relay' ? 'relay' : 'all',
       signal: async (env) => {
-        // signals ride the nostr slow path; single relay acceptance is enough
-        const wrap = this.nostr!.send(env)
-        return wrap
+        const contacts = useContactsStore()
+        const relays = contacts.friend(env.to)?.relays ?? []
+        return await this.nostr?.sendTo({ ...env, relays: settings.relays.slice(0, 3) }, relays) ?? { ok: false }
       },
       // the peer's data channel is real time by definition: always live
       onEnvelope: (env) => void this.handleEnvelope(env, { live: true }),
@@ -136,6 +136,7 @@ export class Messenger {
         useUiStoreSafe().directPeers = peers
         useUiStoreSafe().webrtcStatus = status
       },
+      onPresence: (pk, until) => useUiStoreSafe().setPeerPresence(pk, until),
     })
 
     const self = this
@@ -146,6 +147,7 @@ export class Messenger {
       myPk: () => id.pk,
       send: (env) => self.sendRaw(env),
       isDirect: (pk) => self.webrtc?.connected(pk) ?? false,
+      bufferedAmount: (pk) => self.webrtc?.bufferedAmount(pk) ?? Infinity,
       rawSend: (pk, raw) => self.webrtc?.sendRaw(pk, raw) ?? false,
       onChannelOpen: (cb) => self.fileChannelCbs.push(cb),
       onBufferLow: (cb) => self.fileBufferCbs.push(cb),
@@ -196,6 +198,7 @@ export class Messenger {
   stop(): void {
     this.startupVersion++
     this.router.stopAll()
+    useUiStoreSafe().clearPeerPresence()
     if (this.purgeTimer) clearInterval(this.purgeTimer)
     this.purgeTimer = null
     this.outbox?.stop()
@@ -305,8 +308,9 @@ export class Messenger {
     if (!id.skBytes || !this.outbox || !this.files) return null
     assertSendableSize(file.size)
     const isImage = opts.mime.startsWith('image/')
+    const resize = isImage && opts.mime !== 'image/gif' && !opts.sendOriginal
     let blob = file
-    if (isImage && !opts.sendOriginal) {
+    if (resize) {
       // canvas re-encode strips EXIF/GPS and shrinks long side to <=1600px
       const prepared = await resizeImageBlob(file)
       blob = prepared.blob
@@ -323,7 +327,7 @@ export class Messenger {
       caption: opts.caption,
       blob,
       name: opts.name,
-      mime: isImage && !opts.sendOriginal ? 'image/webp' : opts.mime,
+      mime: resize ? 'image/webp' : opts.mime,
       size: blob.size,
       sha256,
       thumb,
@@ -506,7 +510,7 @@ export class Messenger {
         const alreadyOut = contacts.outgoingPending.has(env.from)
         await contacts.addRequest(env.from, env.name, 'in', env.relays)
         if (alreadyOut) {
-          await contacts.ensureFriend(env.from, env.name)
+          await contacts.ensureFriend(env.from, env.name, env.relays)
           await contacts.removeRequest(env.from)
           await this.sendFriendAccept(env.from, id.displayName, env.relays)
           useUiStoreSafe().notifyFriendAccepted(env)
@@ -517,7 +521,7 @@ export class Messenger {
       }
       case 'friend_accept': {
         const wasPending = contacts.outgoingPending.has(env.from) && !contacts.friendPks.has(env.from)
-        await contacts.ensureFriend(env.from, env.name)
+        await contacts.ensureFriend(env.from, env.name, env.relays)
         await contacts.removeRequest(env.from)
         if (wasPending) useUiStoreSafe().notifyFriendAccepted(env)
         break
@@ -527,7 +531,12 @@ export class Messenger {
         break
       }
       case 'signal':
-        await this.webrtc?.handleSignal(env)
+        if (isFreshPeerSignal(env)) {
+          if (contacts.friendPks.has(env.from) && env.relays?.length) {
+            await contacts.ensureFriend(env.from, undefined, env.relays)
+          }
+          await this.webrtc?.handleSignal(env)
+        }
         break
       default:
         break
@@ -573,6 +582,8 @@ interface UiStoreLike {
   transportStatus: string
   webrtcStatus: string
   directPeers: string[]
+  setPeerPresence(pk: string, until: number): void
+  clearPeerPresence(): void
   notifyIncoming(env: Envelope, live?: boolean): void
   notifyFriendRequest(env: Envelope): void
   notifyFriendAccepted(env: Envelope): void
@@ -591,6 +602,8 @@ function useUiStoreSafe(): UiStoreLike {
     transportStatus: 'disconnected',
     webrtcStatus: 'disconnected',
     directPeers: [] as string[],
+    setPeerPresence: () => {},
+    clearPeerPresence: () => {},
     notifyIncoming: (_e: Envelope, _live?: boolean) => {},
     notifyFriendRequest: (_e: Envelope) => {},
     notifyFriendAccepted: (_e: Envelope) => {},

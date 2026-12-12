@@ -1,5 +1,4 @@
 import process from "node:process";
-import { execSync } from "node:child_process";
 import {
   readFileSync,
   readdirSync,
@@ -47,17 +46,7 @@ try {
   const pkg = JSON.parse(
     readFileSync(new URL("./package.json", import.meta.url), "utf8"),
   ) as { version: string };
-  let sha = "";
-  try {
-    sha = execSync("git rev-parse --short HEAD", {
-      stdio: ["ignore", "pipe", "ignore"],
-    })
-      .toString()
-      .trim();
-  } catch {
-    /* no git (e.g. CI tarball) */
-  }
-  appVersion = sha ? `${pkg.version}+${sha}` : pkg.version;
+  appVersion = pkg.version;
 } catch {
   /* keep fallback */
 }
@@ -161,6 +150,7 @@ const MagazineCoverExists = (cover: string): boolean =>
 export default defineNuxtConfig({
   compatibilityDate: "2025-07-15",
   ssr: false,
+  spaLoadingTemplate: "spa-loading-template.html",
   typescript: { strict: true, typeCheck: false },
   modules: [
     "@nuxt/ui",
@@ -234,6 +224,7 @@ export default defineNuxtConfig({
         "lucide:lightbulb",
         "lucide:link",
         "lucide:paperclip",
+        "lucide:smile",
         "lucide:globe",
         "lucide:external-link",
         "lucide:mic",
@@ -327,10 +318,10 @@ export default defineNuxtConfig({
             "default-src 'self'",
             "script-src 'self' 'unsafe-inline'",
             "style-src 'self' 'unsafe-inline'",
-            "img-src 'self' data: blob:",
+            "img-src 'self' data: blob: https://upload.wikimedia.org",
             "media-src 'self' blob:",
             "font-src 'self' data:",
-            "connect-src 'self' wss: ws: blob:",
+            "connect-src 'self' wss: ws: blob: https://commons.wikimedia.org https://upload.wikimedia.org",
             "worker-src 'self' blob:",
             "object-src 'none'",
             "base-uri 'self'",
@@ -467,6 +458,7 @@ export default defineNuxtConfig({
       ],
     },
     workbox: {
+      importScripts: ["notification-click.js"],
       /* sitemap.xml / robots.txt are FILES shipped in public/, not app routes.
        * `xml` + `txt` keep them in the precache manifest, so the service worker can
        * answer with the real bytes (offline too) instead of having nothing to serve. */

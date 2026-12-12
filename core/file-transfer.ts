@@ -80,7 +80,7 @@ export interface FileSenderOpts {
 export class FileSender {
   readonly total: number
   private sent = 0
-  private confirmed = 0
+  private confirmed = -1
   private cancelled = false
   private done = false
 
@@ -99,7 +99,6 @@ export class FileSender {
       this.sent += 1
       this.opts.onProgress?.(this.sent, this.total)
     }
-    if (this.sent >= this.total && this.confirmed >= this.total - 1) this.finish()
   }
 
   /** Handle a `file_ack` envelope: accept / progress / final result / resume. */
@@ -124,7 +123,7 @@ export class FileSender {
 
   /** Peer/channel restart: continue from the peer's confirmed index. */
   resume(): void {
-    if (this.sent > this.confirmed + 1) this.sent = this.confirmed
+    this.sent = this.confirmed + 1
     this.pump()
   }
 
@@ -183,7 +182,7 @@ export class FileReceiver {
 
   onChunk(i: number, bytes: Uint8Array): ChunkVerdict {
     if (this.finished) return { complete: false, contiguous: this.contiguous }
-    if (i < 0 || i >= this.total) return { complete: false, rejected: 'index' }
+    if (!Number.isInteger(i) || i < 0 || i >= this.total) return { complete: false, rejected: 'index' }
     if (bytes.length > this.meta.chunkSize) return { complete: false, rejected: 'size' }
     if (!this.parts.has(i)) {
       this.parts.set(i, bytes)
