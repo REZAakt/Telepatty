@@ -20,7 +20,7 @@
  * to `tp.lang`. Those keys are read once if the new key is missing, then live
  * inside the new snapshot.
  */
-import { DEFAULT_APPEARANCE, THEME_PRESETS, accentFor, type AppearanceSettings, type ThemePreset } from './theme'
+import { DEFAULT_APPEARANCE, THEME_PRESETS, accentFor, visualEffects, type AppearanceSettings, type ThemePreset } from './theme'
 import { dirForLocale, langTagForLocale } from './rtl'
 
 /** THEME_PRESETS is non-empty, but noUncheckedIndexedAccess needs a typed fallback. */
@@ -130,11 +130,18 @@ export function sanitizeAppearance(raw: unknown): AppearanceSettings | null {
   const accent = typeof r.accent === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(r.accent) ? r.accent : undefined
   const fontSize = typeof r.fontSize === 'number' && Number.isFinite(r.fontSize) ? clamp(Math.round(r.fontSize), 12, 22) : null
   const radius = typeof r.radius === 'number' && Number.isFinite(r.radius) ? clamp(r.radius, 0, 1.5) : null
-  const hasFlags = isBool(r.texture) || isBool(r.reducedMotion) || r.density === 'compact' || r.bubbleStyle === 'flat'
+  const effects = { ...DEFAULT_APPEARANCE }
+  const keys = ['effectsEnabled', ...visualEffects] as const
+  for (const key of keys) {
+    const value = r[key]
+    if (isBool(value)) effects[key] = value
+  }
+  const hasFlags = keys.some(key => isBool(r[key])) || isBool(r.texture) || isBool(r.reducedMotion) || r.density === 'compact' || r.bubbleStyle === 'flat'
   if (mode === null && fontSize === null && radius === null && accent === undefined && !hasFlags) {
     return null // nothing usable → corrupt; let defaults stand
   }
   return {
+    ...effects,
     presetId: preset.id,
     colorMode: mode ?? DEFAULT_APPEARANCE.colorMode,
     primary: typeof r.primary === 'string' && r.primary.trim() ? r.primary.trim() : preset.primary,

@@ -11,16 +11,34 @@ permissions:
   pages: write
   id-token: write
 
+concurrency:
+  group: telepatty-pages
+  cancel-in-progress: false
+
+env:
+  TELEPATTY_RELEASE_NUMBER: ${{ github.run_number }}
+  TELEPATTY_RELEASE_PUBKEY: ${{ vars.TELEPATTY_RELEASE_PUBKEY }}
+  TELEPATTY_RELEASE_COMMIT: ${{ github.event.workflow_run.head_sha }}
+
 jobs:
   build:
-    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' }}
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == 'main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout successful CI commit
         uses: actions/checkout@v6
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Reject stale CI runs
+        run: git ls-remote origin refs/heads/main | cut -f1 | grep -Fx "$TELEPATTY_RELEASE_COMMIT"
 
       - name: Install pnpm
         uses: pnpm/action-setup@v5
@@ -64,3 +82,25 @@ jobs:
       - id: deployment
         name: Deploy to GitHub Pages
         uses: actions/deploy-pages@v4
+
+  announce:
+    needs: deploy
+    if: ${{ vars.TELEPATTY_RELEASE_PUBKEY != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: pnpm install --prod --frozen-lockfile --ignore-scripts
+      - name: Sign and announce the deployed version
+        run: node scripts/publish-release.mjs
+        env:
+          TELEPATTY_RELEASE_SECRET: ${{ secrets.TELEPATTY_RELEASE_SECRET }}

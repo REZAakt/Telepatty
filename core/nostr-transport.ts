@@ -8,6 +8,7 @@ import { MAX_ENVELOPE_BYTES, parseEnvelope } from './protocol'
 import type { Clock } from './clock'
 import type { ReceiveHandler, ReceiveMeta, SendResult, TransportId, TransportStatus } from './router'
 import { normalizeURL } from 'nostr-tools/utils'
+import { RELEASE_KIND, RELEASE_TAG, validPublisher } from './release.mjs'
 
 /** Time to show "connecting" and minimum gap between automatic redials. */
 const CONNECT_WINDOW_MS = 12_000
@@ -275,6 +276,15 @@ export class NostrTransport {
 
   relayHealth(): Map<string, boolean> {
     return new Map(this.health)
+  }
+
+  checkReleases(publisher: string, onRelease: (event: NostrEvent) => void): SubCloser | undefined {
+    if (!this.listening || !validPublisher(publisher)) return
+    const connected = this.opts.relays.filter(url => this.health.get(url))
+    if (!connected.length) return
+    return this.pool.subscribeManyEose(connected, {
+      authors: [publisher], kinds: [RELEASE_KIND], '#d': [RELEASE_TAG], limit: 1,
+    }, { maxWait: 8_000, onevent: onRelease })
   }
 
   /** Re-evaluate relay connections (on focus/online). */

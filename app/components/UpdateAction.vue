@@ -1,34 +1,53 @@
 <script setup lang="ts">
-import { activateUpdate, rememberUpdate } from '../services/app-update'
+import { activateUpdate, rememberUpdate, requestWaitingUpdate } from '../services/app-update'
 
 defineProps<{ compact?: boolean }>()
 const { t } = useI18n()
 const ui = useUiStore()
 const { app } = useRuntimeConfig()
-const applying = computed(() => ui.updateState === 'applying')
+const router = useRouter()
+const route = useRoute()
+const busy = computed(() => ui.updateState === 'applying' || ui.updateState === 'checking')
 const failed = computed(() => ui.updateState === 'failed')
+const issue = computed(() => ui.updateIssue)
+const title = computed(() => {
+  if (issue.value) return t(`update.${issue.value}Title`)
+  return t(failed.value ? 'update.failed' : 'notifications.updateReady')
+})
 
 async function applyUpdate() {
-  if (!ui.updateReady || applying.value) return
-  ui.updateState = 'applying'
+  if (!ui.hasUpdate || busy.value) return
+  ui.updateState = 'checking'
+  ui.updateIssue = null
   try {
     const registration = await navigator.serviceWorker.getRegistration(app.baseURL)
-    const worker = registration?.waiting
-    if (!worker) throw new Error('No update waiting')
-    await activateUpdate(worker)
-    rememberUpdate(app.buildId)
-    window.location.reload()
+    if (!registration?.active) throw new Error('No active worker')
+    if (!registration.waiting && !navigator.onLine) {
+      ui.updateIssue = 'offline'
+    } else {
+      const result = await requestWaitingUpdate(registration)
+      if ('worker' in result) {
+        ui.updateState = 'applying'
+        await activateUpdate(result.worker)
+        rememberUpdate(app.buildId)
+        window.location.reload()
+        return
+      }
+      ui.updateIssue = navigator.onLine ? result.issue : 'offline'
+    }
   } catch {
-    ui.updateState = 'failed'
+    ui.updateIssue = ui.updateState === 'applying' ? 'install' : navigator.onLine ? 'unreachable' : 'offline'
   }
+  ui.updateState = 'failed'
+  if (route.path !== '/settings/install') await router.push('/settings/install')
 }
 </script>
 
 <template>
   <div
-    v-if="ui.updateReady || ui.updateState !== 'idle'"
+    v-if="(ui.hasUpdate || ui.updateState !== 'idle') && !(compact && route.path === '/settings/install')"
     class="tp-update flex items-center"
-    :class="compact ? 'tp-update-compact shrink-0' : 'tp-panel flex-wrap gap-3 p-3'"
+    :class="compact ? 'tp-update-compact shrink-0' : 'tp-panel update-card flex-wrap gap-3 p-4'"
     aria-live="polite"
   >
     <div v-if="ui.updateState === 'success'" class="tp-updated" :class="{ 'mx-auto': !compact }" role="status">
@@ -39,27 +58,54 @@ async function applyUpdate() {
       {{ t(compact ? 'update.success' : 'update.installed') }}
     </div>
     <template v-else>
-      <div v-if="!compact || (failed && !ui.updateReady)" class="min-w-0 flex-1">
-        <p :class="{ 'text-error text-xs': failed }">{{ t(failed ? 'update.failed' : 'notifications.updateReady') }}</p>
-        <p v-if="!compact && !failed" class="text-xs text-muted">{{ t('notifications.updateBody') }}</p>
+      <div v-if="!compact" class="flex gap-3 w-full items-start">
+        <span class="update-symbol" :class="{ 'text-warning': issue }">
+          <UIcon :name="issue === 'offline' ? 'i-lucide-wifi-off' : issue === 'unreachable' ? 'i-lucide-shield' : 'i-lucide-cloud-download'" />
+        </span>
+        <div class="flex-1 min-w-0">
+          <p class="font-semibold text-sm">{{ title }}</p>
+          <p v-if="ui.announcedRelease" class="text-xs mt-1 text-muted">
+            {{ t('update.release') }} <bdi dir="ltr">{{ ui.announcedRelease.version }} · #{{ ui.announcedRelease.sequence }}</bdi>
+          </p>
+          <p v-if="issue || !failed" class="text-sm text-muted leading-relaxed mt-2">
+            {{ t(issue ? `update.${issue}Body` : ui.updateReady ? 'update.downloaded' : 'notifications.updateBody') }}
+          </p>
+        </div>
       </div>
+      <p v-else-if="!ui.hasUpdate" class="text-error text-xs">{{ title }}</p>
       <button
-        v-if="ui.updateReady"
+        v-if="ui.hasUpdate"
         type="button"
         class="tp-update-button"
-        :disabled="applying"
-        :aria-busy="applying"
-        :title="t(failed ? 'update.failed' : 'notifications.updateReady')"
+        :disabled="busy"
+        :aria-busy="busy"
+        :title="title"
         @click="applyUpdate"
       >
-        <UIcon v-if="!compact" :name="applying || failed ? 'i-lucide-refresh-cw' : 'i-lucide-download'" class="size-4" :class="{ 'animate-spin': applying }" />
-        <span>{{ t(applying ? 'update.applying' : failed ? 'common.retry' : compact ? 'update.short' : 'update.now') }}</span>
+        <UIcon v-if="!compact" :name="busy || issue ? 'i-lucide-refresh-cw' : 'i-lucide-download'" class="size-4" :class="{ 'animate-spin': busy }" />
+        <span>{{ t(busy ? `update.${ui.updateState}` : compact ? 'update.short' : issue ? 'update.retry' : 'update.now') }}</span>
       </button>
     </template>
   </div>
 </template>
 
 <style scoped>
+.update-card {
+  background: linear-gradient(125deg, color-mix(in srgb, var(--tp-accent) 8%, var(--tp-panel)), var(--tp-panel) 75%);
+  border-color: color-mix(in srgb, var(--tp-accent) 24%, var(--tp-border));
+  border-radius: 1.15rem;
+}
+.update-symbol {
+  display: grid;
+  place-items: center;
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: .9rem;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  font-size: 1.35rem;
+}
+.update-symbol:not(.text-warning) { color: var(--tp-accent); }
+.update-card .tp-update-button { width: 100%; min-height: 2.7rem; border-radius: .85rem; margin-top: .2rem; }
 .tp-update-button,
 .tp-updated {
   display: inline-flex;

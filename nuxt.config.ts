@@ -358,7 +358,12 @@ export default defineNuxtConfig({
     },
   },
   runtimeConfig: {
-    public: { appVersion, pushURL, pushKey, giphyApiKey: process.env.NUXT_PUBLIC_GIPHY_API_KEY || "" },
+    public: {
+      appVersion, pushURL, pushKey,
+      giphyApiKey: process.env.NUXT_PUBLIC_GIPHY_API_KEY || "",
+      releasePublicKey: process.env.TELEPATTY_RELEASE_PUBKEY || "",
+      releaseNumber: Number(process.env.TELEPATTY_RELEASE_NUMBER || 0),
+    },
   },
   vite: {
     define: { __APP_VERSION__: JSON.stringify(appVersion) },

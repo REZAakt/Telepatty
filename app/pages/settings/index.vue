@@ -2,6 +2,7 @@
 const { t } = useI18n()
 const ui = useUiStore()
 const identity = useIdentityStore()
+const effectEnabled = useVisualEffects()
 
 const sections = computed(() => [
   { key: 'appearance', icon: 'i-lucide-palette', show: true },
@@ -33,7 +34,8 @@ usePageTitle(() => t('settings.title'))
   <div class="flex-1 overflow-y-auto overscroll-contain">
     <div class="max-w-2xl w-full mx-auto p-3 flex flex-col gap-4">
       <!-- profile header -->
-      <div class="tp-panel p-4 flex items-center gap-3">
+      <div class="tp-panel relative isolate overflow-hidden p-4 flex items-center gap-3">
+        <LazyCanvasEffect v-if="effectEnabled('cloth')" name="cloth" class="-z-10" />
         <Avatar :pk="identity.pk" :name="identity.displayName" :size="56" />
         <div class="min-w-0 flex-1">
           <p class="font-semibold truncate">{{ identity.displayName || 'Telepatty' }}</p>
@@ -58,7 +60,7 @@ usePageTitle(() => t('settings.title'))
           trailing
         >
           <span class="truncate">{{ t(`settings.sections.${s.key}`) }}</span>
-          <NavBadge v-if="s.key === 'install' && ui.updateReady" :count="1" :title="t('notifications.updateReady')" />
+          <NavBadge v-if="s.key === 'install' && ui.hasUpdate" :count="1" :title="t('notifications.updateReady')" />
         </UButton>
       </div>
     </div>

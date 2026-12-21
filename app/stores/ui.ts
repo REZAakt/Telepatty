@@ -49,12 +49,17 @@ export const useUiStore = defineStore('ui', {
     /** single-tab lock */
     isMainTab: true,
     updateReady: false,
-    updateState: 'idle' as 'idle' | 'applying' | 'success' | 'failed',
+    announcedRelease: null as { sequence: number; version: string } | null,
+    updateState: 'idle' as 'idle' | 'checking' | 'applying' | 'success' | 'failed',
+    updateIssue: null as 'unreachable' | 'offline' | 'pending' | 'install' | null,
     badge: 0,
     /** hash invite captured at startup (#/add?...) */
     pendingInvite: null as string | null,
     pendingChat: '',
   }),
+  getters: {
+    hasUpdate: state => state.updateReady || !!state.announcedRelease,
+  },
   actions: {
     bindMessenger(): void {
       const self = this

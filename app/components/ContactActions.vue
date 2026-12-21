@@ -79,52 +79,62 @@ const unblock = async () => {
 </script>
 
 <template>
-  <div class="flex flex-col gap-3">
-    <div class="flex items-center gap-3">
-      <Avatar :pk="chatId" :name="contacts.displayName(chatId)" :size="56" />
+  <div class="contact-view">
+    <div class="identity-card">
+      <div class="avatar-frame"><Avatar :pk="chatId" :name="contacts.displayName(chatId)" :size="68" /></div>
       <div class="min-w-0">
-        <p class="font-semibold truncate">{{ contacts.displayName(chatId) }}</p>
-        <p class="tp-mono text-xs text-dimmed break-all">{{ chatId.slice(0, 16) }}…</p>
-        <UBadge v-if="friend?.verified" color="success" size="xs" icon="i-lucide-badge-check">{{ t('friends.verified') }}</UBadge>
+        <div class="flex items-center gap-1.5">
+          <h2 dir="auto" class="truncate text-lg font-semibold">{{ contacts.displayName(chatId) }}</h2>
+          <UIcon v-if="friend?.verified" name="i-lucide-badge-check" class="size-5 shrink-0 text-primary" :aria-label="t('friends.verified')" />
+        </div>
+        <p class="mt-1 text-xs text-muted font-mono"><bdi dir="ltr">{{ chatId.slice(0, 10) }}…{{ chatId.slice(-6) }}</bdi></p>
       </div>
+      <button class="edit-name" type="button" :aria-label="t('friends.rename')" :title="t('friends.rename')" @click="renameOpen = true">
+        <UIcon name="i-lucide-pencil" />
+      </button>
     </div>
 
-    <div class="grid grid-cols-2 gap-2">
-      <UButton :label="t('friends.rename')" icon="i-lucide-pencil" variant="soft" block @click="renameOpen = true" />
-      <UButton :label="t('friends.copyCode')" icon="i-lucide-copy" variant="soft" block @click="copyCode" />
-      <UButton :label="t('friends.verify')" icon="i-lucide-scan-eye" variant="soft" block @click="verifyOpen = true" />
-      <UButton :label="friend?.pinned ? t('friends.unpin') : t('friends.pin')" :icon="friend?.pinned ? 'i-lucide-pin-off' : 'i-lucide-pin'" variant="soft" block @click="togglePin" />
-      <UButton
-        :label="friend?.archived ? t('friends.unarchive') : t('friends.archive')"
-        :icon="friend?.archived ? 'i-lucide-archive-restore' : 'i-lucide-archive'"
-        variant="soft"
-        block
-        @click="toggleArchive"
-      />
-      <UDropdownMenu
-        :items="[
-          muted
-            ? [{ label: t('friends.unmute'), icon: 'i-lucide-bell', onSelect: () => mute(0) }]
-            : [
-                { label: t('friends.mute8h'), onSelect: () => mute(8) },
-                { label: t('friends.mute1w'), onSelect: () => mute(168) },
-                { label: t('friends.muteAlways'), onSelect: () => mute(24 * 365 * 10) },
-              ],
-        ]"
-      >
-        <UButton :label="muted ? t('friends.unmute') : t('friends.mute')" :icon="muted ? 'i-lucide-bell' : 'i-lucide-bell-off'" variant="soft" block />
+    <div class="shortcuts">
+      <button type="button" :aria-pressed="!!friend?.pinned" @click="togglePin">
+        <UIcon :name="friend?.pinned ? 'i-lucide-pin-off' : 'i-lucide-pin'" />
+        {{ t(friend?.pinned ? 'friends.unpin' : 'friends.pin') }}
+      </button>
+      <UDropdownMenu :items="muted
+        ? [[{ label: t('friends.unmute'), onSelect: () => mute(0) }]]
+        : [[{ label: t('friends.mute8h'), onSelect: () => mute(8) },
+            { label: t('friends.mute1w'), onSelect: () => mute(168) },
+            { label: t('friends.muteAlways'), onSelect: () => mute(24 * 365 * 10) }]]">
+        <button type="button" :aria-pressed="muted">
+          <UIcon :name="muted ? 'i-lucide-bell' : 'i-lucide-bell-off'" />
+          {{ t(muted ? 'friends.unmute' : 'friends.mute') }}
+        </button>
       </UDropdownMenu>
+      <button type="button" :aria-pressed="!!friend?.archived" @click="toggleArchive">
+        <UIcon :name="friend?.archived ? 'i-lucide-archive-restore' : 'i-lucide-archive'" />
+        {{ t(friend?.archived ? 'friends.unarchive' : 'friends.archive') }}
+      </button>
     </div>
 
-    <div class="flex flex-col gap-1 pt-2 border-t border-(--tp-border)">
-      <p class="tp-mono text-xs text-dimmed mb-1">{{ t('chats.localOnly') }}</p>
-      <UButton :label="t('settings.backup.exportChat')" icon="i-lucide-file-text" variant="ghost" block class="justify-start" @click="emit('export-text')" />
-      <UButton :label="t('settings.backup.exportChatJson')" icon="i-lucide-file-json" variant="ghost" block class="justify-start" @click="emit('export-json')" />
-      <UButton :label="t('chats.clearHistory')" icon="i-lucide-eraser" variant="ghost" block class="justify-start text-warning" @click="emit('clear-history')" />
-      <UButton :label="t('chats.deleteChat')" icon="i-lucide-trash-2" variant="ghost" block class="justify-start text-error" @click="emit('delete-chat')" />
-      <UButton v-if="!contacts.blockedPks.has(chatId)" :label="t('friends.unfriend')" icon="i-lucide-user-x" variant="ghost" block class="justify-start text-error" @click="unfriend" />
-      <UButton v-if="!contacts.blockedPks.has(chatId)" :label="t('friends.block')" icon="i-lucide-ban" variant="ghost" block class="justify-start text-error" @click="block" />
-      <UButton v-else :label="t('chats.unblock')" icon="i-lucide-shield-check" variant="ghost" block class="justify-start" @click="unblock" />
+    <div class="action-group">
+      <button type="button" @click="copyCode"><UIcon name="i-lucide-copy" />{{ t('friends.copyCode') }}</button>
+      <button type="button" @click="verifyOpen = true">
+        <UIcon name="i-lucide-scan-eye" />{{ t('friends.verify') }}
+        <span v-if="friend?.verified" class="ms-auto text-xs text-success">{{ t('friends.verified') }}</span>
+      </button>
+    </div>
+    <p class="text-xs text-muted px-1 mt-1">{{ t('chats.localOnly') }}</p>
+    <div class="action-group">
+      <button type="button" @click="emit('export-text')"><UIcon name="i-lucide-file-text" />{{ t('settings.backup.exportChat') }}</button>
+      <button type="button" @click="emit('export-json')"><UIcon name="i-lucide-file-json" />{{ t('settings.backup.exportChatJson') }}</button>
+      <button type="button" class="text-warning" @click="emit('clear-history')"><UIcon name="i-lucide-eraser" />{{ t('chats.clearHistory') }}</button>
+    </div>
+    <div class="action-group text-error">
+      <button type="button" @click="emit('delete-chat')"><UIcon name="i-lucide-trash-2" />{{ t('chats.deleteChat') }}</button>
+      <template v-if="!contacts.blockedPks.has(chatId)">
+        <button type="button" @click="unfriend"><UIcon name="i-lucide-user-x" />{{ t('friends.unfriend') }}</button>
+        <button type="button" @click="block"><UIcon name="i-lucide-ban" />{{ t('friends.block') }}</button>
+      </template>
+      <button v-else type="button" class="text-default" @click="unblock"><UIcon name="i-lucide-shield-check" />{{ t('chats.unblock') }}</button>
     </div>
 
     <UModal v-model:open="verifyOpen" :title="t('friends.verify')">
@@ -147,4 +157,34 @@ const unblock = async () => {
     </UModal>
   </div>
 </template>
+
+<style scoped>
+.contact-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem; font-size: .875rem; }
+.identity-card, .action-group, .shortcuts button {
+  background: var(--tp-panel);
+  border: 1px solid var(--tp-border);
+  border-radius: 1rem;
+  overflow: hidden;
+}
+.identity-card {
+  display: flex;
+  gap: .9rem;
+  align-items: center;
+  padding: 1rem;
+  background: linear-gradient(125deg, color-mix(in srgb, var(--tp-accent) 13%, var(--tp-panel)), var(--tp-panel) 85%);
+}
+.avatar-frame { padding: 3px; border: 1px solid var(--tp-border); border-radius: 1.1rem; flex-shrink: 0; }
+.avatar-frame :deep([role=img]) { border-radius: .9rem; }
+.contact-view button { display: flex; align-items: center; cursor: pointer; text-align: start; min-height: 2.8rem; }
+.contact-view button:hover { background: color-mix(in srgb, currentColor 6%, var(--tp-panel)); }
+.contact-view button:focus-visible { outline: 2px solid var(--tp-accent); outline-offset: -3px; }
+.edit-name { justify-content: center; min-width: 2.6rem; margin-inline-start: auto; border-radius: .8rem; }
+.shortcuts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .55rem; }
+.shortcuts button { flex-direction: column; justify-content: center; gap: .4rem; padding: .75rem .25rem; text-align: center; font-size: .78rem; }
+.shortcuts button[aria-pressed=true] { background: color-mix(in srgb, var(--tp-accent) 11%, var(--tp-panel)); }
+.shortcuts :deep(.iconify), .edit-name :deep(.iconify) { color: color-mix(in srgb, var(--tp-accent) 70%, var(--ui-text)); font-size: 1.22rem; }
+.action-group button { padding: .7rem 1rem; width: 100%; gap: .8rem; }
+.action-group button + button { border-top: 1px solid var(--tp-border); }
+.action-group :deep(.iconify) { font-size: 1.05rem; flex-shrink: 0; }
+</style>
 

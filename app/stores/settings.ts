@@ -11,13 +11,9 @@ import {
   type PersistedSettings,
 } from '~~/core/prefs'
 
-export const DEFAULT_RELAYS = [
-  'wss://relay.damus.io',
-  'wss://nos.lol',
-  'wss://relay.primal.net',
-  'wss://relay.snort.social',
-  'wss://offchain.pub',
-]
+import { RELEASE_RELAYS } from '~~/core/release.mjs'
+
+export const DEFAULT_RELAYS = [...RELEASE_RELAYS]
 
 /** Relays shipped before the 0.1.1 fix; auto-upgraded so existing installs get working defaults. */
 const LEGACY_DEFAULT_RELAYS = [

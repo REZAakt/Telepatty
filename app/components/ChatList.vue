@@ -2,8 +2,10 @@
 import ChatContextMenu from './ChatContextMenu.vue'
 import { MAX_PINNED_CHATS } from '~~/core/conversations'
 
-const props = defineProps<{ focusSearch?: boolean }>()
+const props = defineProps<{ focusSearch?: boolean; inSidebar?: boolean }>()
 const route = useRoute()
+const effectEnabled = useVisualEffects()
+const wide = useMediaQuery('(min-width: 1024px)')
 const selectedChat = computed(() => route.params.id)
 const search = ref<HTMLElement | null>(null)
 const { focusNow } = useAutoFocus(() => search.value)
@@ -142,6 +144,7 @@ onBeforeUnmount(cancelPress)
 </script>
 
 <template>
+  <div class="relative flex flex-col min-h-0 flex-1">
   <div class="flex-1 min-h-0 overflow-y-auto p-3 flex flex-col gap-2" @click.capture="onClickCapture">
     <div ref="search">
       <UInput v-model="q" :placeholder="t('chats.search')" icon="i-lucide-search" class="w-full" />
@@ -251,6 +254,8 @@ onBeforeUnmount(cancelPress)
       @delete="onDeleteChat"
       @close="menu = null"
     />
+  </div>
+    <LazyCanvasEffect v-if="effectEnabled('droplets') && (wide ? inSidebar : !inSidebar)" name="droplets" />
   </div>
 </template>
 

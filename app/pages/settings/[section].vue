@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { pushConfigured } from '../../services/push'
-import { THEME_PRESETS, ACCENT_OPTIONS } from '~~/core/theme'
+import { THEME_PRESETS, ACCENT_OPTIONS, visualEffects } from '~~/core/theme'
 import { exportBackup, parseBackup, importBackup } from '~~/core/backup'
 import { nsecEncode, hexToBytes } from '~~/core/crypto'
 import { getDb } from '~~/core/db'
@@ -11,6 +11,7 @@ const route = useRoute()
 const router = useRouter()
 const identity = useIdentityStore()
 const settings = useSettingsStore()
+const systemReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
 const contactsStore = useContactsStore()
 const { t, te } = useI18n()
 const appVersion = useRuntimeConfig().public.appVersion as string
@@ -336,6 +337,26 @@ usePageTitle(sectionTitle)
         <USwitch :model-value="settings.appearance.reducedMotion" :label="t('settings.appearance.reducedMotion')" class="px-3 py-2.5 justify-between" @update:model-value="theme.update({ reducedMotion: $event })" />
       </div>
 
+      <div class="tp-panel overflow-hidden divide-y divide-(--tp-border)">
+        <USwitch
+          :model-value="settings.appearance.effectsEnabled"
+          :label="t('settings.appearance.effects.all')"
+          class="px-3 py-3 justify-between font-semibold"
+          @update:model-value="theme.update({ effectsEnabled: $event })"
+        />
+        <p v-if="settings.appearance.reducedMotion || systemReducedMotion" class="px-3 py-2 text-xs text-muted">
+          {{ t('settings.appearance.effects.paused') }}
+        </p>
+        <USwitch
+          v-for="effect in visualEffects" :key="effect"
+          :model-value="settings.appearance[effect]"
+          :label="t('settings.appearance.effects.' + effect)"
+          :disabled="!settings.appearance.effectsEnabled"
+          class="px-3 py-2.5 justify-between"
+          @update:model-value="theme.update({ [effect]: $event })"
+        />
+      </div>
+
       <div class="tp-panel p-3 flex flex-col gap-4">
         <div class="flex flex-col gap-2 min-w-0">
           <p class="text-sm font-medium">{{ t('settings.appearance.presets') }}</p>
@@ -625,6 +646,7 @@ usePageTitle(sectionTitle)
 
     <!-- INSTALL -->
     <div v-else-if="section === 'install'" class="flex flex-col gap-3">
+      <UpdateAction />
       <div class="tp-panel p-3 flex items-center gap-3 min-w-0">
         <UIcon name="i-lucide-download" class="text-xl shrink-0" />
         <div class="flex-1 min-w-0">
@@ -633,7 +655,6 @@ usePageTitle(sectionTitle)
         </div>
         <UButton v-if="!install.installed.value && install.supported.value" :label="t('common.install')" color="primary" size="sm" class="shrink-0" @click="doInstall" />
       </div>
-      <UpdateAction />
       <UModal v-model:open="iosOpen" :title="t('install.iosTitle')">
         <template #body>
           <ol class="flex flex-col gap-2 text-sm">

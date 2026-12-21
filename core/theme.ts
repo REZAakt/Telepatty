@@ -38,7 +38,11 @@ export const THEME_PRESETS: ThemePreset[] = [
   },
 ];
 
-export interface AppearanceSettings {
+export const visualEffects = ['liquidObject', 'blaze', 'cloth', 'droplets', 'particleScroll', 'ripple'] as const
+export type VisualEffect = typeof visualEffects[number]
+
+export interface AppearanceSettings extends Record<VisualEffect, boolean> {
+  effectsEnabled: boolean;
   presetId: string;
   colorMode: "dark" | "light" | "system";
   primary: string;
@@ -65,6 +69,13 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   bubbleStyle: "classic",
   texture: true,
   reducedMotion: false,
+  effectsEnabled: true,
+  liquidObject: true,
+  blaze: true,
+  cloth: true,
+  droplets: true,
+  particleScroll: true,
+  ripple: true,
 };
 
 /**

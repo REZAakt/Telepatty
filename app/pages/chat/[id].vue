@@ -67,6 +67,27 @@ const messages = shallowRef<ChatMessageRow[]>([])
 const busOffs: Array<() => void> = []
 
 const listEl = ref<HTMLElement | null>(null)
+const messageStack = ref<HTMLElement | null>(null)
+let openingPosition: 'bottom' | 'unread' | null = null
+let openingFrame = 0
+
+function releasePosition() {
+  openingPosition = null
+}
+
+function alignOpeningPosition() {
+  const list = listEl.value
+  if (!openingPosition || !list || chatClosed) return
+  const divider = openingPosition === 'unread' && list.querySelector('[data-unread-start]')
+  if (divider) {
+    list.scrollTop += divider.getBoundingClientRect().top - list.getBoundingClientRect().top - 12
+  } else {
+    list.scrollTop = list.scrollHeight
+  }
+}
+
+useResizeObserver([listEl, messageStack], alignOpeningPosition)
+const effectEnabled = useVisualEffects()
 const nearBottom = (): boolean => {
   const el = listEl.value
   if (!el) return true
@@ -75,6 +96,7 @@ const nearBottom = (): boolean => {
 const scrollToBottom = (smooth = false): void => {
   const el = listEl.value
   if (!el) return
+  openingPosition = 'bottom'
   el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
   newMessageCount.value = 0
 }
@@ -120,7 +142,8 @@ async function loadInitial(): Promise<void> {
   const unreadBeforeOpen = chats.unreadFor(chatId.value)
   let page
   try {
-    page = await measureAsync('chat-open-ready', () => pageMessages(getDb(), chatId.value, { limit: PAGE_SIZE }))
+    const limit = Math.min(240, Math.max(PAGE_SIZE, unreadBeforeOpen + 4))
+    page = await measureAsync('chat-open-ready', () => pageMessages(getDb(), chatId.value, { limit }))
   } catch {
     loadFailed.value = true
     return
@@ -139,12 +162,15 @@ async function loadInitial(): Promise<void> {
     : null
   await nextTick()
   if (chatClosed) return
-  scrollToBottom()
+  openingPosition = firstUnreadId.value ? 'unread' : 'bottom'
+  alignOpeningPosition()
+  openingFrame = requestAnimationFrame(alignOpeningPosition)
   await refocusIfVisible()
 }
 
 async function loadOlder(): Promise<void> {
   if (loadingOlder.value || !hasMore.value || cursor.value === null) return
+  releasePosition()
   const el = listEl.value
   const oldHeight = el?.scrollHeight ?? 0
   const oldTop = el?.scrollTop ?? 0
@@ -162,12 +188,12 @@ async function loadOlder(): Promise<void> {
 }
 
 function onListScroll(): void {
-  if (listEl.value?.scrollTop === 0) void loadOlder()
+  if (!openingPosition && listEl.value?.scrollTop === 0) void loadOlder()
 }
 
 function upsertWindow(row: ChatMessageRow): void {
   if (row.chatId !== chatId.value) return
-  const stick = nearBottom()
+  const stick = !loadingInitial.value && openingPosition !== 'unread' && nearBottom()
   const i = messages.value.findIndex((m) => m.id === row.id)
   const next = i === -1
     ? [...messages.value, row].sort(compareMessages)
@@ -176,7 +202,7 @@ function upsertWindow(row: ChatMessageRow): void {
   void chats.markRead(chatId.value)
   void nextTick(() => {
     if (stick) scrollToBottom(true)
-    else if (i === -1) newMessageCount.value += 1
+    else if (i === -1 && !loadingInitial.value) newMessageCount.value += 1
   })
 }
 
@@ -259,6 +285,7 @@ const highlightId = ref<string | null>(null)
 let highlightTimer: ReturnType<typeof setTimeout> | null = null
 async function jumpToReply(id: string | undefined): Promise<void> {
   if (!id) return
+  releasePosition()
   let tries = 0
   while (!messageMap.value.has(id) && hasMore.value && tries < 20) {
     await loadOlder()
@@ -711,6 +738,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   chatClosed = true
+  cancelAnimationFrame(openingFrame)
   clearStaged()
   chats.closeChat(chatId.value)
   cancelVoice()
@@ -763,13 +791,19 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
         :label="t('friends.unarchive')" @click="contacts.setArchived(chatId, false)" />
     </div>
 
+    <div class="relative flex flex-1 min-h-0 flex-col">
     <div
       ref="listEl"
       class="flex-1 overflow-y-auto min-h-0 px-3 py-2 flex flex-col"
       :aria-busy="loadingInitial || loadingOlder"
       @scroll="onListScroll"
+      @wheel.passive="releasePosition"
+      @touchmove.passive="releasePosition"
+      @pointerdown.self="releasePosition"
+      @keydown="releasePosition"
       @click.self="focusComposer"
     >
+      <div ref="messageStack" class="flex flex-col flex-auto shrink-0 min-w-0" @click.self="focusComposer">
       <ActivityLoader v-if="loadingInitial && !messages.length" class="flex-1" />
       <UButton v-else-if="loadFailed" class="m-auto" variant="soft" icon="i-lucide-refresh-cw" :label="t('common.retry')" @click="loadInitial" />
       <ActivityLoader v-else-if="loadingOlder" class="h-7 shrink-0" />
@@ -779,7 +813,7 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
           <span class="tp-mono text-xs text-dimmed tp-panel px-2 py-1">{{ g.day }}</span>
         </div>
         <template v-for="m in g.items" :key="m.id">
-          <div v-if="m.id === firstUnreadId" class="text-center my-2">
+          <div v-if="m.id === firstUnreadId" data-unread-start class="text-center my-2">
             <span class="tp-mono text-[10px] text-(--tp-accent) tp-panel px-2 py-1">{{ t('msg.unreadDivider') }}</span>
           </div>
           <div :id="`msg-${m.id}`" class="py-0.5 rounded-lg transition-colors duration-700" :class="m.id === highlightId ? 'bg-(--tp-accent)/15' : ''">
@@ -801,6 +835,9 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
         </template>
       </template>
       <div v-if="typing" class="tp-mono text-xs text-(--tp-accent) ps-2">{{ t('chats.typing') }}</div>
+      </div>
+    </div>
+    <LazyCanvasEffect v-if="listEl && effectEnabled('particleScroll')" name="particleScroll" :target="listEl" />
     </div>
 
     <div class="relative shrink-0">
@@ -927,7 +964,7 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
 
     <Lightbox v-if="lightbox" :items="[lightbox]" :index="0" @close="lightbox = null" />
 
-    <USlideover v-model:open="contactOpen" :title="contacts.displayName(chatId)">
+    <USlideover v-model:open="contactOpen" :title="t('friends.details')" :ui="{ content: 'bg-(--tp-bg)', body: 'p-4 sm:p-5' }">
       <template #body>
         <ContactActions
           :chat-id="chatId"

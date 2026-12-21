@@ -1,5 +1,50 @@
 const UPDATE_KEY = 'tp.pending-update'
 
+type UpdateCheck =
+  | { worker: ServiceWorker }
+  | { issue: 'unreachable' | 'pending' | 'install' }
+
+export function requestWaitingUpdate(registration: ServiceWorkerRegistration): Promise<UpdateCheck> {
+  if (registration.waiting) return Promise.resolve({ worker: registration.waiting })
+  return new Promise((resolve) => {
+    let installing: ServiceWorker | null = null
+    let done = false
+    let timer = setTimeout(() => finish({ issue: 'unreachable' }), 10_000)
+    function finish(result: UpdateCheck) {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      registration.removeEventListener('updatefound', track)
+      installing?.removeEventListener('statechange', sync)
+      resolve(result)
+    }
+    function sync() {
+      if (registration.waiting) finish({ worker: registration.waiting })
+      else if (installing?.state === 'redundant') finish({ issue: 'install' })
+    }
+    function track() {
+      if (done) return
+      installing?.removeEventListener('statechange', sync)
+      installing = registration.installing
+      if (installing) {
+        installing.addEventListener('statechange', sync)
+        clearTimeout(timer)
+        timer = setTimeout(() => finish({ issue: 'pending' }), 45_000)
+      }
+      sync()
+    }
+    registration.addEventListener('updatefound', track)
+    if (registration.installing) return track()
+    registration.update().then(() => {
+      track()
+      if (!installing && !registration.waiting) finish({ issue: 'pending' })
+    }).catch(() => {
+      sync()
+      if (!installing) finish({ issue: 'unreachable' })
+    })
+  })
+}
+
 export function rememberUpdate(buildId: string): void {
   try {
     sessionStorage.setItem(UPDATE_KEY, JSON.stringify({ buildId, at: Date.now() }))

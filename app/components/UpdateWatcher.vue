@@ -1,8 +1,17 @@
 <script setup lang="ts">
 import { checkUpdateResult } from '../services/app-update'
+import { getMessenger } from '../services/messenger'
+import { readRelease, validPublisher } from '~~/core/release.mjs'
+import type { SubCloser } from 'nostr-tools/abstract-pool'
 
 const ui = useUiStore()
-const { app } = useRuntimeConfig()
+const { app, public: config } = useRuntimeConfig()
+const publisher = config.releasePublicKey
+const installed = Number(config.releaseNumber)
+const cacheKey = 'tp.signed-release'
+const sounds = useSounds()
+let subscription: SubCloser | undefined
+let lastQuery = 0
 let registration: ServiceWorkerRegistration | undefined
 let installing: ServiceWorker | null = null
 let lastCheck = 0
@@ -11,13 +20,35 @@ let disposed = false
 let interval: ReturnType<typeof setInterval>
 let feedbackTimer: ReturnType<typeof setTimeout>
 
+function receiveRelease(event: unknown, cached = false) {
+  if (disposed) return
+  const release = readRelease(event, publisher, ui.announcedRelease?.sequence ?? installed)
+  if (!release) return
+  if (!cached && !ui.hasUpdate) void sounds.playAlert()
+  ui.announcedRelease = { sequence: release.sequence, version: release.version }
+  if (cached) return
+  try {
+    localStorage.setItem(cacheKey, JSON.stringify(release.event))
+  } catch {}
+  reconnect()
+}
+
+function checkRelays() {
+  if (disposed || document.hidden || !navigator.onLine || !validPublisher(publisher) ||
+    ui.transportStatus !== 'connected' || Date.now() - lastQuery < 60_000) return
+  subscription?.close()
+  subscription = getMessenger()?.nostr?.checkReleases(publisher, event => receiveRelease(event))
+  if (subscription) lastQuery = Date.now()
+}
+
 function syncWaiting() {
   if (!registration || disposed || ui.updateState === 'applying') return
   // The initial installation has no previous active worker to replace.
   const ready = !!registration.active && !!registration.waiting
   if (ready && !ui.updateReady) {
-    ui.updateState = 'idle'
-    void useSounds().playAlert()
+    if (ui.updateState !== 'checking') ui.updateState = 'idle'
+    ui.updateIssue = null
+    if (!ui.announcedRelease) void sounds.playAlert()
   }
   ui.updateReady = ready
 }
@@ -30,24 +61,26 @@ function trackInstall() {
 }
 
 async function check() {
-  if (disposed || checking || document.hidden || !navigator.onLine || ui.updateState === 'applying') return
+  checkRelays()
+  if (disposed || checking || document.hidden || !navigator.onLine || ui.updateState === 'applying' || ui.updateState === 'checking') return
   syncWaiting()
   if (registration?.installing || ui.updateReady || Date.now() - lastCheck < 15_000) return
   checking = true
   lastCheck = Date.now()
   try {
     if (!registration) {
-      const reg = await navigator.serviceWorker.register(`${app.baseURL}sw.js`, {
+      const existing = await navigator.serviceWorker.getRegistration(app.baseURL)
+      const reg = existing ?? await navigator.serviceWorker.register(`${app.baseURL}sw.js`, {
         scope: app.baseURL, updateViaCache: 'none',
       })
       if (disposed) return
       registration = reg
       registration.addEventListener('updatefound', trackInstall)
       trackInstall()
-    } else {
-      await registration.update()
-      syncWaiting()
+      if (!existing || reg.installing || reg.waiting) return
     }
+    await registration.update()
+    syncWaiting()
   } catch {
     // Network failures are retried on the next foreground or periodic check.
     lastCheck = 0
@@ -63,10 +96,17 @@ function reconnect() {
 
 onMounted(() => {
   if (import.meta.dev || !('serviceWorker' in navigator)) return
+  if (validPublisher(publisher)) {
+    try {
+      const cached = localStorage.getItem(cacheKey)
+      if (cached && cached.length < 2048) receiveRelease(JSON.parse(cached), true)
+    } catch {}
+    stopTransportWatch = watch(() => ui.transportStatus, checkRelays)
+  }
   ui.updateState = checkUpdateResult(app.buildId)
   if (ui.updateState !== 'idle') {
     feedbackTimer = setTimeout(() => {
-      if (!ui.updateReady) ui.updateState = 'idle'
+      if (ui.updateState === 'success' || ui.updateState === 'failed') ui.updateState = 'idle'
     }, ui.updateState === 'success' ? 1800 : 6500)
   }
   void check()
@@ -76,8 +116,11 @@ onMounted(() => {
   window.addEventListener('online', reconnect)
 })
 
+let stopTransportWatch: (() => void) | undefined
 onBeforeUnmount(() => {
   disposed = true
+  stopTransportWatch?.()
+  subscription?.close()
   clearInterval(interval)
   clearTimeout(feedbackTimer)
   document.removeEventListener('visibilitychange', check)

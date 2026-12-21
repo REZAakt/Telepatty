@@ -95,6 +95,7 @@ const nav = [
 const route = useRoute();
 const mainContent = ref<HTMLElement | null>(null);
 const mobile = useMediaQuery("(max-width: 767px)");
+const effectEnabled = useVisualEffects();
 const settings = useSettingsStore();
 const rtl = computed(() => settings.language === "fa");
 const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
@@ -145,7 +146,7 @@ const contacts = useContactsStore();
 const counts = computed<Record<string, number>>(() => ({
   "/": chats.totalUnread,
   "/friends": contacts.incomingRequests.length,
-  "/settings": Number(ui.updateReady),
+  "/settings": Number(ui.hasUpdate),
 }));
 
 const toast = useToast();
@@ -225,7 +226,7 @@ watch(activeTab, (next, previous) => {
           height="24"
           class="size-6 shrink-0"
         />
-        <span :class="{ 'max-[380px]:text-xs': ui.updateReady || ui.updateState !== 'idle' }">Telepatty</span>
+        <span :class="{ 'max-[380px]:text-xs': ui.hasUpdate || ui.updateState !== 'idle' }">Telepatty</span>
       </NuxtLink>
       <UBadge v-if="!inAccountFlow" :color="connColor" variant="subtle" size="sm" class="tp-mono" role="status">
         {{ connLabel }}
@@ -262,7 +263,7 @@ watch(activeTab, (next, previous) => {
           size="sm"
           :aria-label="t('nav.settings')"
       />
-        <span v-if="ui.updateReady" class="absolute end-0 top-0 size-2 rounded-full bg-error" :aria-label="t('notifications.updateReady')" />
+        <span v-if="ui.hasUpdate" class="absolute end-0 top-0 size-2 rounded-full bg-error" :aria-label="t('notifications.updateReady')" />
       </NuxtLink>
     </header>
 
@@ -275,7 +276,7 @@ watch(activeTab, (next, previous) => {
         :style="{ width: `${sidebarWidth}px` }"
         aria-label="main"
       >
-        <LazyCanvasuiRipple v-if="motion && !mobile && sidebarOpen" />
+        <LazyCanvasEffect v-if="effectEnabled('liquidObject') && !mobile && sidebarOpen" name="liquidObject" />
         <UButton
           v-for="n in nav"
           :key="n.to"
@@ -306,7 +307,7 @@ watch(activeTab, (next, previous) => {
         class="hidden lg:flex w-[clamp(16rem,26vw,24rem)] shrink-0 flex-col border-e border-(--tp-border) bg-(--tp-panel)/45"
         :aria-label="t('chats.title')"
       >
-        <ChatList :focus-search="!inChat" />
+        <ChatList in-sidebar :focus-search="!inChat" />
       </aside>
 
       <main
@@ -324,7 +325,7 @@ watch(activeTab, (next, previous) => {
       :items="nav"
       :active="activeTab"
       :preview="preview"
-      :effects="mobile && motion"
+      :effects="mobile && effectEnabled('ripple')"
       :rtl="rtl"
       :counts="counts"
       @select="router.push($event)"

@@ -70,21 +70,22 @@ const sidebarAd = computed(() => {
 
 /* --------------------------- reading progress --------------------------- */
 const progress = ref(0);
+const reader = ref<HTMLElement | null>(null);
+const effectEnabled = useVisualEffects();
 let rafId = 0;
 function onScroll(): void {
   cancelAnimationFrame(rafId);
   rafId = requestAnimationFrame(() => {
-    const el = document.scrollingElement ?? document.documentElement;
+    const el = reader.value;
+    if (!el) return;
     const max = el.scrollHeight - el.clientHeight;
     progress.value = max > 0 ? Math.min(1, el.scrollTop / max) : 1;
   });
 }
-onMounted(() => {
-  window.addEventListener("scroll", onScroll, { passive: true });
-  onScroll();
-});
+onMounted(onScroll);
+watch(article, onScroll, { flush: "post" });
+useResizeObserver(reader, onScroll);
 onBeforeUnmount(() => {
-  window.removeEventListener("scroll", onScroll);
   cancelAnimationFrame(rafId);
 });
 
@@ -159,12 +160,18 @@ watch([rz.loading, article, alternate], ([isLoading, current, other]) => {
 </script>
 
 <template>
-  <div class="flex-1 overflow-y-auto overscroll-contain relative">
+  <div ref="reader" class="flex-1 overflow-y-auto overscroll-contain relative" @scroll.passive="onScroll">
     <!-- reading progress -->
     <div class="sticky top-0 z-20 h-0.5">
       <div
-        class="h-full bg-(--tp-accent)"
+        class="relative h-full bg-(--tp-accent)"
         :style="{ width: `${Math.round(progress * 100)}%` }"
+      />
+      <LazyCanvasEffect
+        v-if="article && effectEnabled('blaze')"
+        name="blaze"
+        class="origin-bottom rotate-180"
+        :style="{ clipPath: 'inset(0 ' + Math.round((1 - progress) * 83) + '% 0 0)' }"
       />
     </div>
 
