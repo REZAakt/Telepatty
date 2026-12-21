@@ -225,6 +225,7 @@ uniform float uDecay;
 uniform float uRefraction;
 uniform float uDispersion;
 uniform float uShine;
+uniform vec3 uWater;
 uniform float uHasContent;
 uniform float uMaxX;
 
@@ -262,8 +263,10 @@ void main () {
   float shade = pow(clamp(-g * 1.6, 0.0, 1.0), 2.0) * uShine * 0.3;
 
   if (uHasContent < 0.5) {
-    float a = clamp(glint * 0.9 + shade * 0.5, 0.0, 0.85);
-    outColor = vec4(vec3(glint * 0.9), a);
+    float crest = min(glint * 0.52, 0.48);
+    float trough = min(shade * 0.65, 0.18);
+    vec3 reflection = mix(uWater, vec3(1.0), 0.32);
+    outColor = vec4(reflection * crest + uWater * trough, crest + trough);
     return;
   }
 
@@ -436,9 +439,19 @@ export function createRipple(
   type Wave = { x: number; y: number; age: number; amp: number };
   const ripples: Wave[] = [];
   const rippleData = new Float32Array(MAX_RIPPLES * 4);
+  let lastColor = "";
 
   function splash(x: number, y: number, strength = 1) {
     if (reducedMotion) return;
+    const color = getComputedStyle(output).color;
+    if (!htmlInCanvas && sourceCtx && color !== lastColor) {
+      sourceCtx.fillStyle = color;
+      sourceCtx.fillRect(0, 0, 1, 1);
+      const pixel = sourceCtx.getImageData(0, 0, 1, 1).data;
+      gl!.useProgram(program);
+      gl!.uniform3f(uniforms.uWater ?? null, pixel[0]! / 255, pixel[1]! / 255, pixel[2]! / 255);
+      lastColor = color;
+    }
     if (ripples.length >= MAX_RIPPLES) ripples.shift();
     ripples.push({ x, y, age: 0, amp: strength });
     start();
@@ -663,33 +676,60 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 
 const output = ref<HTMLCanvasElement | null>(null)
 let instance: RippleInstance | null = null
-let fallback: AbortController | undefined
+const speed = 1.25
+const motions = new Map<HTMLElement, Animation>()
+let controller: AbortController | undefined
+
+function moveWithWave(content: HTMLElement, event: PointerEvent) {
+  for (const part of content.querySelectorAll<HTMLElement>('[data-wave]')) {
+    const bounds = part.getBoundingClientRect()
+    const horizontal = bounds.left + bounds.width / 2 - event.clientX
+    const distance = Math.hypot(horizontal, bounds.top + bounds.height / 2 - event.clientY)
+    const lift = (part.dataset.wave === 'icon' ? 3.6 : 2.4) * Math.exp(-distance / 295)
+    const drift = Math.sign(horizontal) * lift * .55
+    motions.get(part)?.cancel()
+    const motion = part.animate([
+      { translate: '0px 0px', rotate: '0deg' },
+      { translate: `${drift}px ${-lift}px`, rotate: `${drift}deg`, offset: .23 },
+      { translate: `${-drift * .55}px ${lift * .6}px`, rotate: `${-drift * .65}deg`, offset: .49 },
+      { translate: `0px ${-lift * .26}px`, rotate: '0deg', offset: .74 },
+      { translate: '0px 0px', rotate: '0deg' },
+    ], {
+      delay: Math.max(0, distance / (BASE_SPEED * speed) * 1000 - 60),
+      duration: 325, easing: 'ease-in-out',
+    })
+    motions.set(part, motion)
+    motion.onfinish = () => { if (motions.get(part) === motion) motions.delete(part) }
+  }
+}
 
 onMounted(() => {
   const canvas = output.value
   const content = canvas?.parentElement
   if (!canvas || !content) return
   instance = createRipple({ source: document.createElement('canvas'), content, output: canvas }, {
-    amplitude: .8, speed: 1.25, wavelength: 46, shine: .95, decay: 1.5,
+    amplitude: .8, speed, wavelength: 46, shine: .95, decay: 1.5,
   })
-  if (instance) {
-    canvas.style.opacity = '1'
-    return
-  }
-  fallback = new AbortController()
+  if (instance) canvas.style.opacity = '1'
+  controller = new AbortController()
   content.addEventListener('pointerdown', event => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    moveWithWave(content, event)
+    if (instance) return
     const bounds = canvas.getBoundingClientRect()
     canvas.style.background = `radial-gradient(circle at ${event.clientX - bounds.left}px ${event.clientY - bounds.top}px, var(--tp-accent), transparent 5rem)`
     canvas.animate([{ opacity: .24 }, { opacity: 0 }], { duration: 370 })
-  }, { signal: fallback.signal, passive: true })
+  }, { signal: controller.signal, passive: true })
 })
 
 onBeforeUnmount(() => {
   instance?.destroy()
-  fallback?.abort()
+  controller?.abort()
+  motions.forEach(motion => motion.cancel())
+  motions.clear()
 })
 </script>
 
 <template>
-  <canvas ref="output" aria-hidden="true" class="pointer-events-none absolute inset-0 z-10 size-full rounded-[inherit]" :style="{ opacity: 0 }" />
+  <canvas ref="output" aria-hidden="true" class="pointer-events-none absolute inset-0 z-10 size-full rounded-[inherit]" style="color: var(--tp-accent); opacity: 0" />
 </template>

@@ -22,6 +22,32 @@ function menu(rtl = false) {
 }
 
 describe('mobile navigation', () => {
+  it('moves labels and icons from the touch outward and stops them on unmount', async () => {
+    const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+    try {
+      const wrapper = mount({
+        components: { Ripple },
+        template: '<nav><Ripple /><span data-wave="label">Far</span><span data-wave="icon">Near</span></nav>',
+      })
+      const cancel = vi.fn()
+      const animate = vi.fn((_frames: Keyframe[], _options: KeyframeAnimationOptions) => ({ cancel }))
+      Object.defineProperty(wrapper.get('canvas').element, 'animate', { value: vi.fn() })
+      for (const part of wrapper.findAll<HTMLElement>('[data-wave]')) {
+        const left = part.text() === 'Far' ? 10 : 260
+        vi.spyOn(part.element, 'getBoundingClientRect').mockReturnValue(new DOMRect(left, 0, 20, 20))
+        Object.defineProperty(part.element, 'animate', { value: animate })
+      }
+      await wrapper.trigger('pointerdown', { clientX: 270, clientY: 10 })
+      expect(animate).toHaveBeenCalledTimes(2)
+      expect(animate.mock.calls[0]![1].delay).toBeGreaterThan(0)
+      expect(animate.mock.calls[1]![1].delay).toBe(0)
+      wrapper.unmount()
+      expect(cancel).toHaveBeenCalledTimes(2)
+    } finally {
+      context.mockRestore()
+    }
+  })
+
   it('keeps the navigation interactive and removes the fallback listener without WebGL', async () => {
     const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
     const animate = vi.fn()

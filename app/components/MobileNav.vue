@@ -81,11 +81,11 @@ function suppressDragClick(event: MouseEvent) {
           class="tab"
           draggable="false"
         >
-          <span class="icon">
+          <span class="icon" data-wave="icon">
             <UIcon :name="item.icon" class="size-5" />
             <NavBadge :count="counts[item.to] || 0" class="absolute -top-1 -end-2" />
           </span>
-          <span>{{ $t(item.label) }}</span>
+          <span data-wave="label">{{ $t(item.label) }}</span>
         </NuxtLink>
       </div>
     </div>
@@ -98,10 +98,10 @@ function suppressDragClick(event: MouseEvent) {
 }
 .tp-mobile-nav {
   padding: .25rem;
-  border: 1px solid color-mix(in srgb, var(--tp-accent) 20%, var(--tp-border));
+  border: 1px solid color-mix(in srgb, var(--tp-accent) 9%, transparent);
   border-radius: 2rem;
-  background: linear-gradient(160deg, color-mix(in srgb, var(--tp-accent) 9%, var(--tp-panel)), var(--tp-panel) 65%);
-  box-shadow: 0 .5rem 1.5rem -.5rem color-mix(in srgb, var(--tp-accent) 18%, var(--tp-bg));
+  background: linear-gradient(165deg, color-mix(in srgb, var(--tp-accent) 5%, var(--tp-panel)), var(--tp-panel) 65%);
+  box-shadow: inset 0 1px 1px rgb(255 255 255 / 9%), 0 .4rem 1.2rem -.6rem rgb(0 0 0 / 14%);
 }
 .track {
   border-radius: 2rem;
@@ -126,8 +126,8 @@ function suppressDragClick(event: MouseEvent) {
   position: absolute;
   inset: 0;
   border-radius: 2rem;
-  border: 1px solid color-mix(in srgb, var(--tp-accent) 28%, transparent);
-  background: color-mix(in srgb, var(--tp-accent) 16%, var(--tp-panel));
+  border: 1px solid color-mix(in srgb, var(--tp-accent) 12%, transparent);
+  background: linear-gradient(165deg, color-mix(in srgb, var(--tp-accent) 16%, transparent), color-mix(in srgb, var(--tp-accent) 7%, transparent));
   box-shadow: inset 0 1px 1px rgb(255 255 255 / 18%), 0 2px 6px rgb(0 0 0 / 8%);
   transition: transform 360ms var(--tp-spring);
 }
