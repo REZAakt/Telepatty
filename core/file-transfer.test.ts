@@ -137,6 +137,24 @@ describe('backpressure', () => {
 })
 
 describe('resume after disconnect', () => {
+  it('honors a new download even after all chunks were sent and the receiver reloaded', () => {
+    const bytes = new Uint8Array(4 * CHUNK)
+    const indices: number[] = []
+    const sender = new FileSender({
+      meta: makeMeta(bytes.length),
+      bytes,
+      channel: { canSend: () => true, sendChunk: (_, index) => !!indices.push(index) },
+    })
+    sender.pump()
+    sender.onAck({ transferId: 't1', resumeFrom: 2 })
+    indices.length = 0
+    sender.onAck({ transferId: 't1', accept: true })
+    expect(indices).toEqual([0, 1, 2, 3])
+    indices.length = 0
+    sender.onAck({ transferId: 't1', accept: true, resumeFrom: 1 })
+    expect(indices).toEqual([2, 3])
+  })
+
   it('continues from the receiver\u2019s last confirmed chunk', () => {
     const bytes = new Uint8Array(6 * CHUNK)
     const meta = makeMeta(bytes.length)

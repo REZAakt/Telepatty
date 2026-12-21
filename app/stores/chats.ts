@@ -234,23 +234,6 @@ export const useChatsStore = defineStore('chats', {
       }
     },
 
-    /**
-     * Opening an archived chat RESTORES it: the user came back to that thread, so
-     * it must leave the archive and show up in the chat list again (WhatsApp-style
-     * "restore from archive"). Returns `true` only when the chat really was
-     * archived, which is what makes the chat page show its restore notice.
-     * The flag is synced in both stores through `contacts.setArchived`; the friend
-     * row write re-renders the list getter and the summary write announces itself
-     * on the bus, so no manual refresh is needed.
-     */
-    async restoreFromArchive(chatId: string): Promise<boolean> {
-      const contacts = useContactsStore()
-      const friend = contacts.friend(chatId)
-      const row = await getDb().conversations.get(chatId)
-      if (!isArchived(row, friend?.archived)) return false
-      await contacts.setArchived(chatId, false)
-      return true
-    },
 
     /** Pin/mute/archive live on the summary (list order), mirrored on the friend row. */
     async setFlags(

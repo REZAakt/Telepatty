@@ -52,8 +52,9 @@ const fileIcon = computed(() =>
 )
 
 const replyName = computed(() => {
-  if (!props.reply) return t('msg.reply')
-  return props.reply.direction === 'out' ? t('chats.you') : props.name
+  const author = props.reply?.from ?? props.msg.replyFrom
+  if (author === props.msg.chatId) return props.name || t('msg.reply')
+  return author && author === (mine.value ? props.msg.from : props.msg.to) ? t('chats.you') : t('msg.reply')
 })
 const replyExcerpt = computed(() => props.msg.replyExcerpt || props.reply?.body || t('msg.replyUnavailable'))
 
@@ -255,7 +256,7 @@ const replyIconSide = computed(() => (mine.value ? 'end-0' : 'start-0'))
                 @click.stop="emit('cancel-file')"
               />
               <UButton
-                v-if="!mine && !file.url.value && (!transfer || transfer.state === 'failed')"
+                v-if="!mine && !file.url.value"
                 size="xs"
                 variant="soft"
                 icon="i-lucide-download"

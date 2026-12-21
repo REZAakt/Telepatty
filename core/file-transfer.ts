@@ -110,7 +110,10 @@ export class FileSender {
       this.opts.onAborted?.(ack.error)
       return
     }
-    if (ack.resumeFrom !== undefined && ack.resumeFrom > this.confirmed) {
+    if (ack.accept) {
+      this.confirmed = Math.min(ack.resumeFrom ?? -1, this.total - 1)
+      this.sent = this.confirmed + 1
+    } else if (ack.resumeFrom !== undefined && ack.resumeFrom > this.confirmed) {
       this.confirmed = Math.min(ack.resumeFrom, this.total - 1)
       if (this.sent <= this.confirmed) this.sent = this.confirmed + 1
     }

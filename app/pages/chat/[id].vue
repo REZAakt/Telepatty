@@ -622,28 +622,16 @@ const replyBarName = computed(() => {
 })
 
 const transferOf = (m: ChatMessageRow) => transfers.value[m.id]
-const onDownload = (m: ChatMessageRow) => void getMessenger()?.requestFileDownload(m.id)
+const onDownload = (m: ChatMessageRow) => {
+  const messenger = getMessenger()
+  if (!directConnected.value) {
+    messenger?.webrtc?.checkPeer(m.chatId)
+    transfers.value[m.id] = { progress: 0, state: 'waiting' }
+  }
+  void messenger?.requestFileDownload(m.id)
+}
 const onCancelFile = (m: ChatMessageRow) => void getMessenger()?.cancelFileTransfer(m.id)
 
-/* ------------------------- restore from archive ------------------------- */
-/**
- * Opening a chat that sits in the archive RESTORES it: the user is back in the
- * thread, so it leaves the archive, returns to the chat list and this page shows
- * a "restored from archive" notice. The state change itself lives in
- * `chats.restoreFromArchive` (friend row AND conversation summary, so list + DB
- * agree); this only reacts to it and surfaces the notice.
- */
-const restoredFromArchive = ref(false)
-async function restoreArchive(): Promise<void> {
-  restoredFromArchive.value = await chats.restoreFromArchive(chatId.value)
-  if (restoredFromArchive.value) {
-    toast.add({
-      title: t('chats.restoredFromArchive'),
-      description: contacts.displayName(chatId.value),
-      color: 'success',
-    })
-  }
-}
 
 onMounted(() => {
   if (!friend.value) {
@@ -657,7 +645,6 @@ onMounted(() => {
     void router.replace('/')
     return
   }
-  void restoreArchive()
   chats.openChat(chatId.value)
   busOffs.push(
     onBus('message', upsertWindow),
@@ -756,11 +743,9 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
       <UButton icon="i-lucide-more-vertical" variant="ghost" size="sm" aria-label="menu" @click="contactOpen = true" />
     </div>
 
-    <!-- restored-from-archive notice: opening an archived chat unarchives it -->
-    <div v-if="restoredFromArchive" class="text-center px-3 pt-2 shrink-0">
-      <span class="tp-mono text-[10px] text-(--tp-accent) tp-panel px-2 py-1 inline-block">
-        {{ t('chats.restoredFromArchive') }}
-      </span>
+    <div v-if="friend?.archived" class="text-center px-3 pt-2 shrink-0">
+      <UButton size="sm" variant="soft" icon="i-lucide-archive-restore"
+        :label="t('friends.unarchive')" @click="contacts.setArchived(chatId, false)" />
     </div>
 
     <div
@@ -785,7 +770,7 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
           <div :id="`msg-${m.id}`" class="py-0.5 rounded-lg transition-colors duration-700" :class="m.id === highlightId ? 'bg-(--tp-accent)/15' : ''">
             <MessageBubble
               :msg="m"
-              :name="contacts.displayName(m.direction === 'out' ? identity.pk : m.from)"
+              :name="contacts.displayName(chatId)"
               :reply="replyPreview(m.replyTo)"
               :transfer="transferOf(m)"
               @reply="replyTo = m"

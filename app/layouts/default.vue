@@ -93,6 +93,30 @@ const nav = [
 // on phones an open chat owns the whole screen: the bottom nav would sit on top of
 // the composer, so it slides away (Telegram does the same)
 const route = useRoute();
+const mainContent = ref<HTMLElement | null>(null);
+const mobile = useMediaQuery("(max-width: 767px)");
+let swipePage = -1;
+const { lengthX, lengthY } = useSwipe(mainContent, {
+  threshold: 80,
+  passive: true,
+  onSwipeStart(event) {
+    swipePage = -1;
+    if (!mobile.value || event.touches.length !== 1) return;
+    if (event.composedPath().some(element => element instanceof HTMLElement && (
+      element.matches("input, textarea, select, [contenteditable], [role=slider], [role=dialog], [data-swipe-navigation-ignore]") ||
+      (element.scrollWidth > element.clientWidth && /auto|scroll/.test(getComputedStyle(element).overflowX))
+    ))) return;
+    swipePage = nav.findIndex(item => item.to === (route.path.replace(/\/$/, "") || "/"));
+  },
+  onSwipeEnd(event, direction) {
+    if (swipePage < 0 || event.type === "touchcancel" || event.touches.length) return;
+    if (Math.abs(lengthX.value) <= Math.abs(lengthY.value)) return;
+    if (direction !== "left" && direction !== "right") return;
+    const forward = (direction === "right") === (document.documentElement.dir === "rtl");
+    const target = nav[swipePage + (forward ? 1 : -1)];
+    if (target) void router.push(target.to);
+  },
+});
 const contacts = useContactsStore();
 const counts = computed<Record<string, number>>(() => ({
   "/": chats.totalUnread,
@@ -249,7 +273,7 @@ const currentNav = (to: string) => {
         <ChatList :focus-search="!inChat" />
       </aside>
 
-      <main class="flex-1 min-w-0 flex flex-col min-h-0">
+      <main ref="mainContent" class="flex-1 min-w-0 flex flex-col min-h-0">
         <slot />
       </main>
     </div>

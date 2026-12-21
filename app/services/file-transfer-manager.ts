@@ -115,9 +115,6 @@ export class FileTransferManager {
   constructor(private deps: FileTransferDeps) {
     deps.onChannelOpen((pk, open) => {
       if (!open) return
-      for (const [, s] of this.senders) {
-        if (s.chatId === pk) s.sender.resume()
-      }
       for (const [transferId, receiver] of this.receivers) {
         if (receiver.chatId === pk) void this.acceptFile(pk, transferId, receiver)
       }
@@ -353,8 +350,8 @@ export class FileTransferManager {
     if (!recv) {
       // chunks arrived without ack bookkeeping — rebuild from the message row
       const msg = await this.deps.db.messages.get(frame.transferId)
-      if (!msg?.fileMeta || msg.direction !== 'in' || msg.chatId !== peerPk) return
-      recv = {
+      if (msg?.fileMeta?.transferId !== frame.transferId || msg.direction !== 'in' || msg.chatId !== peerPk || msg.fileId) return
+      recv = this.receivers.get(frame.transferId) ?? {
         chatId: msg.chatId,
         messageId: msg.id,
         receiver: new FileReceiver({ ...msg.fileMeta }),
@@ -422,6 +419,7 @@ export class FileTransferManager {
         await this.deps.db.messages.put(msg)
       }
     } catch {
+      this.receivers.delete(transferId)
       emitBus('file-failed', { chatId: recv.chatId, messageId: recv.messageId, reason: 'quota', direction: 'in' })
       return
     }
@@ -435,10 +433,19 @@ export class FileTransferManager {
   /** Tap-to-download on the receiver side (non-auto images / other files). */
   async requestDownload(messageId: string): Promise<void> {
     const msg = await this.deps.db.messages.get(messageId)
-    if (!msg?.fileMeta) return
-    await this.deps.send(
-      fileAckEnvelope({ from: this.deps.myPk(), to: msg.chatId, ack: { transferId: msg.fileMeta.transferId, accept: true } }, this.deps.clock, this.deps.lamport),
-    )
+    if (!msg?.fileMeta || msg.direction !== 'in' || !isReceivableSize(msg.fileMeta)) return
+    if (msg.expireAt && msg.expireAt <= this.deps.clock.now()) return
+    const { transferId } = msg.fileMeta
+    const state = this.receivers.get(transferId) ?? {
+      chatId: msg.chatId,
+      messageId,
+      receiver: new FileReceiver(msg.fileMeta),
+      lastAcked: -1,
+      expireAt: msg.expireAt,
+    }
+    if (state.chatId !== msg.chatId || state.messageId !== messageId) return
+    this.receivers.set(transferId, state)
+    await this.acceptFile(msg.chatId, transferId, state)
   }
 
   /** Sender-side cancel (button on the bubble). */

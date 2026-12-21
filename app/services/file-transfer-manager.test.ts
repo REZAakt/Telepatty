@@ -20,6 +20,8 @@ import { FileTransferManager, type OutboxMessageLike } from './file-transfer-man
  * announced.
  */
 async function harness() {
+  const sendEnvelope = vi.fn(async (_env: import('~~/core/protocol').Envelope) => true)
+  let channelChanged!: (peer: string, open: boolean) => void
   const db = new TelepattyDb('ft-' + Math.random().toString(36).slice(2))
   await db.open()
   const events: string[] = []
@@ -38,10 +40,10 @@ async function harness() {
     clock: new FakeClock(),
     lamport: { last: 0 },
     myPk: () => 'me',
-    send: async () => true,
+    send: sendEnvelope,
     isDirect: () => true,
     rawSend: () => true,
-    onChannelOpen: () => undefined,
+    onChannelOpen: (callback) => { channelChanged = callback },
     onBufferLow: () => undefined,
     onRawFrame: () => undefined,
     autoDownloadImages: () => true,
@@ -73,8 +75,25 @@ async function harness() {
     db.close()
     resetBus()
   }
-  return { db, events, announced, send, dispose, manager }
+  return { db, events, announced, send, dispose, manager, sendEnvelope, channelChanged }
 }
+
+it('reissues a delayed download on reconnect using the stored transfer ID', async () => {
+  const receiver = await harness()
+  const { id } = await receiver.send()
+  const original = (await receiver.db.messages.get(id))!
+  await receiver.db.messages.put({
+    ...original, id: 'incoming', from: 'peer', to: 'me', direction: 'in', fileId: undefined,
+    fileMeta: { ...original.fileMeta!, transferId: 'remote-transfer' },
+  })
+  await receiver.manager.requestDownload('incoming')
+  receiver.channelChanged('peer', true)
+  expect(receiver.sendEnvelope).toHaveBeenCalledTimes(2)
+  expect(receiver.sendEnvelope).toHaveBeenLastCalledWith(expect.objectContaining({
+    to: 'peer', fileAck: { transferId: 'remote-transfer', accept: true, resumeFrom: -1 },
+  }))
+  receiver.dispose()
+})
 
 describe('file messages are announced only once their bytes are stored', () => {
   it('the blob is readable when the message row reaches the open chat', async () => {
