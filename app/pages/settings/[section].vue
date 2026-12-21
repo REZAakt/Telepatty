@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { pushConfigured } from '../../services/push'
-import { THEME_PRESETS, ACCENT_OPTIONS, visualEffects } from '~~/core/theme'
+import { THEME_PRESETS, ACCENT_OPTIONS } from '~~/core/theme'
 import { exportBackup, parseBackup, importBackup } from '~~/core/backup'
 import { nsecEncode, hexToBytes } from '~~/core/crypto'
 import { getDb } from '~~/core/db'
@@ -11,7 +11,6 @@ const route = useRoute()
 const router = useRouter()
 const identity = useIdentityStore()
 const settings = useSettingsStore()
-const systemReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
 const contactsStore = useContactsStore()
 const { t, te } = useI18n()
 const appVersion = useRuntimeConfig().public.appVersion as string
@@ -337,25 +336,9 @@ usePageTitle(sectionTitle)
         <USwitch :model-value="settings.appearance.reducedMotion" :label="t('settings.appearance.reducedMotion')" class="px-3 py-2.5 justify-between" @update:model-value="theme.update({ reducedMotion: $event })" />
       </div>
 
-      <div class="tp-panel overflow-hidden divide-y divide-(--tp-border)">
-        <USwitch
-          :model-value="settings.appearance.effectsEnabled"
-          :label="t('settings.appearance.effects.all')"
-          class="px-3 py-3 justify-between font-semibold"
-          @update:model-value="theme.update({ effectsEnabled: $event })"
-        />
-        <p v-if="settings.appearance.reducedMotion || systemReducedMotion" class="px-3 py-2 text-xs text-muted">
-          {{ t('settings.appearance.effects.paused') }}
-        </p>
-        <USwitch
-          v-for="effect in visualEffects" :key="effect"
-          :model-value="settings.appearance[effect]"
-          :label="t('settings.appearance.effects.' + effect)"
-          :disabled="!settings.appearance.effectsEnabled"
-          class="px-3 py-2.5 justify-between"
-          @update:model-value="theme.update({ [effect]: $event })"
-        />
-      </div>
+      <UButton to="/settings/animations" variant="ghost" color="neutral" icon="i-lucide-sparkles"
+        class="tp-panel p-3" trailing-icon="i-lucide-chevron-right" :ui="{ trailingIcon: 'ms-auto rtl:rotate-180' }"
+        :label="t('settings.sections.animations')" />
 
       <div class="tp-panel p-3 flex flex-col gap-4">
         <div class="flex flex-col gap-2 min-w-0">
@@ -458,6 +441,7 @@ usePageTitle(sectionTitle)
     </div>
 
     <!-- LANGUAGE -->
+    <AnimationSettings v-else-if="section === 'animations'" />
     <div v-else-if="section === 'language'" class="tp-panel overflow-hidden divide-y divide-(--tp-border)">
       <div class="px-3 py-2.5 flex items-center gap-3 min-w-0">
         <div class="flex-1 min-w-0 text-sm">{{ t('settings.language.title') }}</div>

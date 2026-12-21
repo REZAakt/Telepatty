@@ -6,6 +6,7 @@ const effectEnabled = useVisualEffects()
 
 const sections = computed(() => [
   { key: 'appearance', icon: 'i-lucide-palette', show: true },
+  { key: 'animations', icon: 'i-lucide-sparkles', show: true },
   { key: 'language', icon: 'i-lucide-languages', show: true },
   { key: 'privacy', icon: 'i-lucide-shield', show: true },
   { key: 'relays', icon: 'i-lucide-server', show: true },
@@ -20,10 +21,10 @@ const sections = computed(() => [
 
 /** iOS-style grouping: main preferences, data & app, then the danger zone. */
 const groups = computed(() => [
-  sections.value.slice(0, 3),
-  sections.value.slice(3, 6),
-  sections.value.slice(6, 9),
-  sections.value.slice(9, 11),
+  sections.value.slice(0, 4),
+  sections.value.slice(4, 7),
+  sections.value.slice(7, 10),
+  sections.value.slice(10),
 ])
 
 /* tab title: «تنظیمات — Telepatty» / «Settings — Telepatty» */
@@ -34,10 +35,11 @@ usePageTitle(() => t('settings.title'))
   <div class="flex-1 overflow-y-auto overscroll-contain">
     <div class="max-w-2xl w-full mx-auto p-3 flex flex-col gap-4">
       <!-- profile header -->
-      <div class="tp-panel relative isolate overflow-hidden p-4 flex items-center gap-3">
-        <LazyCanvasEffect v-if="effectEnabled('cloth')" name="cloth" class="-z-10" />
-        <Avatar :pk="identity.pk" :name="identity.displayName" :size="56" />
-        <div class="min-w-0 flex-1">
+      <div class="tp-panel relative isolate overflow-hidden p-4 flex items-center gap-3" :class="{ 'min-h-28': effectEnabled('cloth') }">
+        <CanvasEffect v-if="effectEnabled('cloth')" name="cloth" />
+        <div v-if="effectEnabled('cloth')" class="absolute inset-0 pointer-events-none bg-gradient-to-r rtl:bg-gradient-to-l from-(--tp-panel)/85 via-(--tp-panel)/45 to-transparent" />
+        <Avatar class="relative" :pk="identity.pk" :name="identity.displayName" :size="56" />
+        <div class="relative min-w-0 flex-1">
           <p class="font-semibold truncate">{{ identity.displayName || 'Telepatty' }}</p>
           <p class="tp-mono text-xs text-dimmed truncate" dir="ltr">{{ identity.pk.slice(0, 24) }}…</p>
         </div>

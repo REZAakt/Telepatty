@@ -809,7 +809,6 @@ export function createLiquidObject(elements, options = {}) {
         geometry = toCreasedNormals(geometry, Math.PI / 7);
         flattenCapNormals(geometry);
         mapShapeUvs(geometry, assetSource.uvSpan);
-        geometry.rotateX(Math.PI);
         surface.map = assetSource.texture ?? null;
         surface.needsUpdate = true;
         mountModel(new THREE.Mesh(geometry, surface));

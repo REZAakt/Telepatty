@@ -5,6 +5,7 @@ import { getDb } from '~~/core/db'
 const identity = useIdentityStore()
 const install = useInstall()
 const settings = useSettingsStore()
+const effectEnabled = useVisualEffects()
 const router = useRouter()
 const { t } = useI18n()
 const toast = useToast()
@@ -107,7 +108,7 @@ usePageTitle(() => t('onboarding.welcome'))
 
 
 <template>
-  <div ref="scrollArea" class="tp-welcome flex-1 overflow-y-auto px-4">
+  <div ref="scrollArea" class="tp-welcome flex-1 overflow-y-auto overflow-x-hidden px-4">
     <div class="mx-auto flex min-h-full w-full max-w-[27rem] flex-col justify-center py-5">
       <div class="mb-4 flex items-center justify-between gap-3 px-1">
         <div class="flex items-center gap-2 font-bold" dir="ltr">
@@ -120,7 +121,8 @@ usePageTitle(() => t('onboarding.welcome'))
           @click="settings.update({ language: settings.language === 'fa' ? 'en' : 'fa' })"
         />
       </div>
-      <section class="tp-setup flex flex-col gap-4 rounded-3xl border border-(--tp-border) p-5 sm:p-6">
+      <section class="tp-setup relative isolate flex flex-col gap-4 rounded-3xl border border-(--tp-border) p-5 sm:p-6">
+        <CanvasEffect v-if="step === 'identity' && effectEnabled('flameWrap')" name="flameWrap" />
         <template v-if="step === 'identity'">
           <div class="text-center">
             <h1 class="text-xl font-bold">{{ t('onboarding.welcome') }}</h1>

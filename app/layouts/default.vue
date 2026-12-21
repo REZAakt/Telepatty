@@ -273,10 +273,11 @@ watch(activeTab, (next, previous) => {
         v-if="!inAccountFlow"
         v-show="sidebarOpen"
         class="hidden md:flex shrink-0 relative flex-col gap-1 p-3 border-e border-(--tp-border)"
+        :class="{ 'liquid-menu': effectEnabled('liquidObject') && !mobile }"
         :style="{ width: `${sidebarWidth}px` }"
         aria-label="main"
       >
-        <LazyCanvasEffect v-if="effectEnabled('liquidObject') && !mobile && sidebarOpen" name="liquidObject" />
+        <CanvasEffect v-if="effectEnabled('liquidObject') && !mobile && sidebarOpen" name="liquidObject" />
         <UButton
           v-for="n in nav"
           :key="n.to"
@@ -346,4 +347,11 @@ watch(activeTab, (next, previous) => {
 <style scoped>
 .tp-page { transition: translate 300ms var(--tp-spring); }
 .tp-page.dragging { translate: var(--drag) 0; transition: none; }
+.liquid-menu > a { transition: transform .42s var(--tp-spring), border-radius .32s ease, background-color .25s ease; }
+.liquid-menu > a:is(:hover, :focus-visible) {
+  transform: scale(1.035, 1.07);
+  border-radius: 1.25rem;
+  background: color-mix(in srgb, var(--tp-accent) 17%, var(--tp-panel));
+}
+.liquid-menu > a:active { transform: scale(.965, .94); }
 </style>

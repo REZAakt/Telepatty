@@ -159,6 +159,37 @@ body::before {
   overflow-wrap: anywhere;
 }
 
+@property --tp-grain {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 100%;
+}
+
+@keyframes tp-assemble {
+  from {
+    opacity: .35;
+    translate: 0 var(--arrival-offset);
+    scale: .91 .8;
+    --tp-grain: 28%;
+  }
+  55% { opacity: 1; --tp-grain: 100%; }
+  70% { translate: 0 -1px; scale: 1.015 1.03; }
+  to { translate: 0 0; scale: 1; }
+}
+
+@keyframes tp-grains {
+  from, to { mask-image: radial-gradient(circle, black var(--tp-grain), transparent calc(var(--tp-grain) + 10%)); }
+}
+
+.tp-arriving .tp-bubble {
+  transform-origin: left center;
+  mask-size: 6px 6px;
+  animation: tp-assemble 390ms ease-out var(--arrival-delay) backwards,
+             tp-grains 220ms linear var(--arrival-delay) backwards;
+}
+
+.tp-arriving .tp-bubble-mine { transform-origin: right center; }
+
 .tp-bubble-flat .tp-bubble {
   box-shadow: none;
 }

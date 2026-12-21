@@ -167,11 +167,10 @@ watch([rz.loading, article, alternate], ([isLoading, current, other]) => {
         class="relative h-full bg-(--tp-accent)"
         :style="{ width: `${Math.round(progress * 100)}%` }"
       />
-      <LazyCanvasEffect
+      <CanvasEffect
         v-if="article && effectEnabled('blaze')"
         name="blaze"
-        class="origin-bottom rotate-180"
-        :style="{ clipPath: 'inset(0 ' + Math.round((1 - progress) * 83) + '% 0 0)' }"
+        :style="{ '--read': Math.round(progress * 100) + '%' }"
       />
     </div>
 

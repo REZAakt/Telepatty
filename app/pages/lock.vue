@@ -2,6 +2,7 @@
 const identity = useIdentityStore()
 const router = useRouter()
 const { t } = useI18n()
+const effectEnabled = useVisualEffects()
 
 const pass = ref('')
 const busy = ref(false)
@@ -38,8 +39,9 @@ usePageTitle(() => t('lock.title'))
 </script>
 
 <template>
-  <div class="flex-1 flex items-center justify-center p-6">
-    <div class="tp-panel p-6 max-w-sm w-full flex flex-col gap-4 text-center">
+  <div class="flex-1 flex items-center justify-center overflow-x-clip p-6">
+    <div class="tp-panel relative isolate p-6 max-w-sm w-full flex flex-col gap-4 text-center">
+      <CanvasEffect v-if="effectEnabled('flameWrap')" name="flameWrap" />
       <UIcon name="i-lucide-lock-keyhole" class="text-4xl text-(--tp-accent) self-center" />
       <h1 class="text-lg font-bold">{{ t('lock.title') }}</h1>
       <p class="text-xs text-dimmed">{{ expired ? t('lock.expired') : t('lock.hint') }}</p>

@@ -2,31 +2,30 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import type { VisualEffect } from '~~/core/theme'
 
-const props = defineProps<{ name: Exclude<VisualEffect, 'ripple'>; target?: HTMLElement | null }>()
+const props = defineProps<{ name: Exclude<VisualEffect, 'ripple' | 'particleScroll'> }>()
 const output = ref<HTMLCanvasElement>()
 const source = ref<HTMLCanvasElement>()
-const fallback = ref(false)
+const fallback = ref(true)
 let disposed = false
 let instance: { destroy(): void } | null = null
-let idle: ReturnType<typeof setTimeout> | undefined
 let controller: AbortController | undefined
 
 function paint(context: CanvasRenderingContext2D, canvas: HTMLCanvasElement) {
   const { width, height } = canvas
   const gradient = context.createLinearGradient(0, 0, width, 0)
-  if (props.name === 'cloth') {
-    gradient.addColorStop(0, '#0d9488')
-    gradient.addColorStop(.45, '#38bdf8')
-    gradient.addColorStop(1, '#6366f1')
-  } else {
-    gradient.addColorStop(0, '#5eead4')
-    gradient.addColorStop(.16, '#60a5fa77')
-    gradient.addColorStop(.36, 'transparent')
-    gradient.addColorStop(.64, 'transparent')
-    gradient.addColorStop(.84, '#5eead477')
-    gradient.addColorStop(1, '#7dd3fc')
-  }
+  gradient.addColorStop(0, '#126e83')
+  gradient.addColorStop(.28, '#38d4ca')
+  gradient.addColorStop(.6, '#3774ce')
+  gradient.addColorStop(1, '#6746be')
   context.fillStyle = gradient
+  context.fillRect(0, 0, width, height)
+  const folds = context.createLinearGradient(0, height, width, 0)
+  for (let fold = 0; fold < 5; fold++) {
+    folds.addColorStop((fold + .08) / 5, '#000d3966')
+    folds.addColorStop((fold + .41) / 5, '#04183c11')
+    folds.addColorStop((fold + .76) / 5, '#ddffff66')
+  }
+  context.fillStyle = folds
   context.fillRect(0, 0, width, height)
 }
 
@@ -35,16 +34,14 @@ async function mountEffect() {
   const texture = source.value
   const host = canvas?.parentElement
   if (!canvas || !texture || !host) return
-  const content = props.target ?? host
-  const elements = { canvas, content, output: canvas, source: texture, paint }
+  const elements = { canvas, content: host, output: canvas, source: texture, paint }
   controller = new AbortController()
   const signal = controller.signal
-  const pulse = () => {
-    host.classList.add('moving')
-    clearTimeout(idle)
-    idle = setTimeout(() => host.classList.remove('moving'), 370)
-  }
-  if (props.name === 'particleScroll') content.addEventListener('scroll', pulse, { signal, passive: true })
+  canvas.addEventListener('webglcontextlost', () => {
+    instance?.destroy()
+    instance = null
+    fallback.value = true
+  }, { signal, once: true })
   if (typeof WebGL2RenderingContext === 'undefined') {
     fallback.value = true
     return
@@ -54,10 +51,10 @@ async function mountEffect() {
       const { createLiquidObject } = await import('../lib/canvasui/liquid-object.js')
       if (disposed) return
       instance = createLiquidObject(elements, {
-        distortion: .55, aberration: .14, cursorForce: .35, splash: .22,
-        ambient: .32, grain: .08, iridescence: .45, floatIntensity: .26,
-        rotationIntensity: .12, floatSpeed: .6, orbit: false, zoom: false,
-        autoRotate: false, scale: 2.8, tint: '#55cece', yOffset: 0,
+        distortion: .75, aberration: .2, cursorForce: .72, splash: .48,
+        ambient: .55, grain: .08, iridescence: .58, floatIntensity: 1.4,
+        rotationIntensity: .95, floatSpeed: 1.45, orbit: false, zoom: false,
+        autoRotate: false, scale: 3.1, tint: '#55cece', yOffset: 0,
       })
       break
     }
@@ -65,7 +62,7 @@ async function mountEffect() {
       const { createBlaze } = await import('../lib/canvasui/blaze.js')
       if (disposed) return
       instance = createBlaze({ output: canvas }, {
-        height: .72, intensity: .65, smoke: .12, glow: .4, sparks: .45, speed: .65,
+        height: .95, intensity: 1, smoke: .2, glow: .9, sparks: .94, sparkSize: 1.3, scale: .62, speed: 1,
       })
       break
     }
@@ -73,7 +70,7 @@ async function mountEffect() {
       const { createCloth } = await import('../lib/canvasui/cloth.js')
       if (disposed) return
       instance = createCloth(elements, {
-        pin: 'top', wind: .37, brush: .5, drag: false, weave: .55, speed: .7, shadow: .1,
+        pin: 'top', wind: 1.25, brush: .9, drag: false, weave: .8, speed: 1.25, shadow: .15,
       })
       break
     }
@@ -85,12 +82,14 @@ async function mountEffect() {
       })
       break
     }
-    case 'particleScroll': {
-      const { createParticleScroll } = await import('../lib/canvasui/particle-scroll.js')
+    case 'flameWrap': {
+      const { createFlameWrap } = await import('../lib/canvasui/flame-wrap.js')
       if (disposed) return
-      instance = createParticleScroll(elements, {
-        density: 5, size: 1.55, point: .75, band: 230, spread: 85, swirl: 24, fade: .72, settle: .5,
+      instance = createFlameWrap(elements, {
+        color: [.15, .74, 1], radius: parseFloat(getComputedStyle(host).borderTopLeftRadius) || 20,
+        height: 44, spread: 8, intensity: .78, speed: .48, smoke: .28, rim: 1.5, melt: 1.5,
       })
+      break
     }
   }
   fallback.value = !instance
@@ -102,7 +101,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   disposed = true
   controller?.abort()
-  clearTimeout(idle)
   instance?.destroy()
 })
 </script>
@@ -125,42 +123,81 @@ onBeforeUnmount(() => {
 canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .texture { visibility: hidden; }
 .liquidObject { position: relative; flex: none; height: 6rem; }
-.liquidObject canvas { pointer-events: auto; }
-.cloth { opacity: .4; }
+.liquidObject canvas { pointer-events: auto; animation: float-bubble 4.5s ease-in-out infinite; }
+.cloth { opacity: .85; }
+.cloth canvas:not(.texture) { animation: flutter 5s ease-in-out infinite alternate; }
 .droplets { opacity: .55; }
-.particleScroll { opacity: 0; transition: opacity .32s; }
-.particleScroll.moving { opacity: .7; transition-duration: 80ms; }
-.blaze { top: auto; height: 4rem; opacity: .68; }
-.fallback canvas { display: none; }
+.flameWrap { overflow: visible; z-index: -1; }
+.flameWrap canvas:not(.texture) {
+  inset: -106px -40px -40px;
+  width: calc(100% + 80px);
+  height: calc(100% + 146px);
+}
+.flameWrap.fallback::after {
+  inset: -1px;
+  border-radius: inherit;
+  border: 1px solid #5ce2ff;
+  box-shadow: 0 -3px 17px #24bfff99, 0 0 7px #46edfe80;
+  animation: breathe 1.8s ease-in-out infinite alternate;
+}
+@keyframes breathe {
+  to { box-shadow: 0 -7px 26px #3c99ffcc, 0 0 12px #46edfeb0; }
+}
+.blaze {
+  top: 100%;
+  bottom: auto;
+  height: 3.75rem;
+  transform: scaleY(-1);
+  mask-image: linear-gradient(to right, black var(--read), #000b calc(var(--read) + 12%));
+}
+.blaze:dir(rtl) { mask-image: linear-gradient(to left, black var(--read), #000b calc(var(--read) + 12%)); }
+.fallback canvas { visibility: hidden; }
+.cloth::before, .blaze::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.cloth::before {
+  inset: -20%;
+  background: repeating-linear-gradient(115deg, #144565, #39c4cb 11%, #4163ba 20%, #144565 27%);
+  animation: flutter 4s ease-in-out infinite alternate;
+}
+.blaze::before {
+  background:
+    radial-gradient(ellipse at bottom, #fff3a3 3%, #ff6a1377 25%, transparent 62%) 0 100% / 53px 88% repeat-x,
+    radial-gradient(ellipse at bottom, #ffba27, #ff4d1155 33%, transparent 72%) 0 100% / 79px 64% repeat-x;
+  transform-origin: bottom;
+  animation: flicker 1.3s ease-in-out infinite alternate;
+  opacity: .4;
+}
+.blaze.fallback::before { opacity: 1; }
 .fallback::after {
   content: '';
   position: absolute;
   inset: 0;
-  animation: shimmer 4s ease-in-out infinite alternate;
 }
 .liquidObject.fallback::after {
   width: 3.6rem; height: 3rem; margin: auto;
   border-radius: 48% 48% 48% 12%;
   background: radial-gradient(circle at 35% 22%, white, var(--tp-accent) 28%, transparent 90%);
+  animation: float-bubble 4.5s ease-in-out infinite;
 }
-.cloth.fallback::after {
-  background: repeating-linear-gradient(115deg, transparent, var(--tp-accent) 15%, transparent 35%);
-  inset: -30%;
-}
-.blaze.fallback::after {
-  background: radial-gradient(ellipse at bottom, #ffd472, #fc682c88 28%, transparent 69%);
-}
-.droplets.fallback::after, .particleScroll.fallback::after {
+.droplets.fallback::after {
   background: radial-gradient(circle at center, transparent 3px, #72dcff66 4px, transparent 5px) 0 0 / 61px 83px;
   animation: rain 8s linear infinite;
 }
-.particleScroll.fallback::after {
-  background: radial-gradient(circle, #7dd3fc 1px, transparent 2px) 0 0 / 17px 23px;
-  mask-image: linear-gradient(90deg, black, transparent 25% 75%, black);
-  animation-duration: .7s;
-  animation-play-state: paused;
+@keyframes float-bubble {
+  0%, 100% { transform: translateY(4px) rotate(-3deg); }
+  50% { transform: translateY(-5px) rotate(3deg) scale(1.03, .97); }
 }
-.particleScroll.moving::after { animation-play-state: running; }
-@keyframes shimmer { to { transform: translateX(5%) skewX(-6deg) scaleY(.88); } }
+@keyframes flutter {
+  from { transform: scale(1.17, 1.08) translateX(-4%) skewX(-4deg); }
+  to { transform: scale(1.18, 1.12) translateX(4%) skewX(5deg); }
+}
+@keyframes flicker {
+  0% { transform: scaleY(.72); }
+  50% { transform: scaleY(.96); }
+  100% { transform: scaleY(.62); background-position: 26px bottom, -35px bottom; }
+}
 @keyframes rain { to { background-position: 0 83px; } }
 </style>

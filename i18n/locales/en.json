@@ -319,6 +319,7 @@
   "settings": {
     "title": "Settings",
     "sections": {
+      "animations": "Animations",
       "appearance": "Appearance",
       "language": "Language",
       "privacy": "Privacy",
@@ -353,14 +354,18 @@
       "texture": "Background texture",
       "reducedMotion": "Reduce motion",
       "effects": {
-        "all": "Visual effects",
-        "paused": "Effects are paused by Reduce motion in the app or on your device.",
-        "liquidObject": "Desktop menu · Liquid Object",
-        "blaze": "Article reader · Blaze",
-        "cloth": "Settings · Cloth",
-        "droplets": "Chat list · Droplets",
-        "particleScroll": "Conversation · Particle Scroll",
-        "ripple": "Mobile menu · Ripple"
+        "all": "All animations",
+        "hint": "Turn everything off without losing your choices for each page.",
+        "off": "All animations are off. Turn them back on to restore your choices.",
+        "pages": "Animations by page",
+        "paused": "Animations are paused while Reduce motion is enabled in the app or on your device.",
+        "flameWrap": { "title": "Welcome and unlock", "hint": "Flames around the sign-in card" },
+        "droplets": { "title": "Chat list", "hint": "Moving droplets in the background" },
+        "particleScroll": { "title": "Chat messages", "hint": "Bubbles form as you scroll or receive a message" },
+        "blaze": { "title": "Article reader", "hint": "Flames along the reading progress bar" },
+        "cloth": { "title": "Settings", "hint": "Fabric moves behind your profile" },
+        "ripple": { "title": "Mobile menu", "hint": "Ripples when you tap the menu" },
+        "liquidObject": { "title": "Desktop menu", "hint": "A floating bubble in the sidebar" }
       },
       "presets": "Presets",
       "export": "Export theme",

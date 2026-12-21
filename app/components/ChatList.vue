@@ -255,7 +255,7 @@ onBeforeUnmount(cancelPress)
       @close="menu = null"
     />
   </div>
-    <LazyCanvasEffect v-if="effectEnabled('droplets') && (wide ? inSidebar : !inSidebar)" name="droplets" />
+    <CanvasEffect v-if="effectEnabled('droplets') && (wide ? inSidebar : !inSidebar)" name="droplets" />
   </div>
 </template>
 

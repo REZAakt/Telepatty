@@ -87,7 +87,7 @@ function alignOpeningPosition() {
 }
 
 useResizeObserver([listEl, messageStack], alignOpeningPosition)
-const effectEnabled = useVisualEffects()
+const vMessageMotion = useMessageMotion(listEl)
 const nearBottom = (): boolean => {
   const el = listEl.value
   if (!el) return true
@@ -816,7 +816,7 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
           <div v-if="m.id === firstUnreadId" data-unread-start class="text-center my-2">
             <span class="tp-mono text-[10px] text-(--tp-accent) tp-panel px-2 py-1">{{ t('msg.unreadDivider') }}</span>
           </div>
-          <div :id="`msg-${m.id}`" class="py-0.5 rounded-lg transition-colors duration-700" :class="m.id === highlightId ? 'bg-(--tp-accent)/15' : ''">
+          <div v-message-motion :id="`msg-${m.id}`" class="py-0.5 rounded-lg transition-colors duration-700" :class="m.id === highlightId ? 'bg-(--tp-accent)/15' : ''">
             <MessageBubble
               :msg="m"
               :name="contacts.displayName(chatId)"
@@ -837,7 +837,6 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
       <div v-if="typing" class="tp-mono text-xs text-(--tp-accent) ps-2">{{ t('chats.typing') }}</div>
       </div>
     </div>
-    <LazyCanvasEffect v-if="listEl && effectEnabled('particleScroll')" name="particleScroll" :target="listEl" />
     </div>
 
     <div class="relative shrink-0">

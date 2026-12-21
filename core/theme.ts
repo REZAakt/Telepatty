@@ -38,7 +38,7 @@ export const THEME_PRESETS: ThemePreset[] = [
   },
 ];
 
-export const visualEffects = ['liquidObject', 'blaze', 'cloth', 'droplets', 'particleScroll', 'ripple'] as const
+export const visualEffects = ['flameWrap', 'droplets', 'particleScroll', 'blaze', 'cloth', 'ripple', 'liquidObject'] as const
 export type VisualEffect = typeof visualEffects[number]
 
 export interface AppearanceSettings extends Record<VisualEffect, boolean> {
@@ -70,6 +70,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   texture: true,
   reducedMotion: false,
   effectsEnabled: true,
+  flameWrap: true,
   liquidObject: true,
   blaze: true,
   cloth: true,

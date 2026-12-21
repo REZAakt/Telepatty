@@ -525,11 +525,11 @@ function initializeCloth(elements, options) {
     let contentMaxX = 1;
     capture = () => {
         try {
-            sourceCtx.reset();
+            sourceCtx.clearRect(0, 0, source.width, source.height);
             elements.paint(sourceCtx, source, content);
             gl.bindTexture(gl.TEXTURE_2D, contentTexture);
             gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-            sourceCtx.reset();
+            sourceCtx.clearRect(0, 0, source.width, source.height);
             wake();
         }
         catch { }
