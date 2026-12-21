@@ -14,6 +14,42 @@ export interface SearchGif {
   url: string
   preview: string
   credit: string
+  giphyId?: string
+}
+
+export function giphyIdFromLink(body: string): string | undefined {
+  return /^https:\/\/(?:www\.)?giphy\.com\/gifs\/(?:[\w-]+-)?([a-zA-Z0-9]{4,64})\/?(?:\?[^\s]*)?$/.exec(body.trim())?.[1]
+}
+
+interface GiphyItem {
+  id: string
+  title?: string
+  username?: string
+  images?: { fixed_width_small?: { url?: string }; fixed_height?: { url?: string } }
+}
+
+export async function searchGiphy(query: string, key: string, signal: AbortSignal, offset = 0) {
+  const term = query.trim()
+  const endpoint = new URL('https://api.giphy.com/v1/gifs/' + (term ? 'search' : 'trending'))
+  endpoint.search = new URLSearchParams({
+    api_key: key, rating: 'pg', limit: '18', offset: String(offset),
+    ...(term ? { q: term } : {}),
+  }).toString()
+  const response = await fetch(endpoint, { signal, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' })
+  if (!response.ok) throw new Error('gif-search')
+  const payload = await response.json() as { data?: GiphyItem[]; pagination?: { total_count: number } }
+  if (!Array.isArray(payload.data)) throw new Error('gif-search')
+  const results: SearchGif[] = []
+  for (const item of payload.data) {
+    const preview = item.images?.fixed_width_small?.url ?? item.images?.fixed_height?.url
+    if (!/^[a-zA-Z0-9]{4,64}$/.test(item.id) || !preview || !/^https:\/\/media\d*\.giphy\.com\//.test(preview)) continue
+    results.push({
+      giphyId: item.id, name: item.title || 'GIF', preview, credit: item.username || '',
+      url: 'https://giphy.com/gifs/' + item.id,
+    })
+  }
+  const next = offset + payload.data.length
+  return { results, next: payload.data.length && next < (payload.pagination?.total_count ?? next) ? next : 0 }
 }
 
 function fromHost(raw: string | undefined, host: string): raw is string {
@@ -72,6 +108,7 @@ export async function searchGifs(query: string, signal: AbortSignal): Promise<Se
 }
 
 export async function downloadGif(gif: SearchGif, signal: AbortSignal): Promise<File> {
+  if (gif.giphyId || !fromHost(gif.url, 'upload.wikimedia.org')) throw new Error('gif-download')
   const response = await fetch(gif.url, { signal, credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error' })
   if (!response.ok || !response.body) throw new Error('gif-download')
   const reader = response.body.getReader()

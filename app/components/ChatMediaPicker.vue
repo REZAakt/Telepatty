@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { downloadGif, searchGifs, type SearchGif } from '../services/gifs'
+import { downloadGif, searchGifs, searchGiphy, type SearchGif } from '../services/gifs'
 
 const emit = defineEmits<{
   emoji: [emoji: string]
   gif: [file: File, credit: string]
+  giphy: [url: string]
 }>()
 const { t } = useI18n()
+const key = String(useRuntimeConfig().public.giphyApiKey || '').trim()
+const useGiphy = ref(!!key)
+const nextPage = ref(0)
 const viewport = import.meta.client ? window.visualViewport : null
 const panelHeight = ref('min(26rem, 60dvh)')
 function measurePanel() {
@@ -40,8 +44,7 @@ const prompts = [
 ]
 
 let searchTimer: ReturnType<typeof setTimeout> | undefined
-const defaultQuery = 'cat'
-let lastQuery = ''
+let lastQuery: string | undefined
 
 function cancelSearch() {
   clearTimeout(searchTimer)
@@ -58,25 +61,36 @@ watch(tab, (value) => {
 watch(query, () => {
   cancelSearch()
   error.value = ''
-  if (tab.value === 'gif') searchTimer = setTimeout(find, query.value.trim() ? 2000 : 0)
+  nextPage.value = 0
+  if (tab.value === 'gif') searchTimer = setTimeout(find, query.value.trim() ? 550 : 0)
 }, { flush: 'sync' })
 
-async function find(term?: string) {
+async function find(term?: string, offset = 0) {
   if (term) query.value = term
   cancelSearch()
-  const q = query.value.trim() || defaultQuery
+  const termToFind = query.value.trim()
   error.value = ''
-  if (q === lastQuery && results.value.length) return
+  if (!offset && termToFind === lastQuery && results.value.length && !useGiphy.value) return
   const request = new AbortController()
   searchRequest = request
   searched.value = true
   searching.value = true
-  results.value = []
+  if (!offset) {
+    results.value = []
+    nextPage.value = 0
+  }
   try {
-    const matches = await searchGifs(q, request.signal)
+    if (useGiphy.value) {
+      const page = await searchGiphy(termToFind, key, request.signal, offset)
+      if (request.signal.aborted) return
+      results.value = offset ? results.value.concat(page.results) : page.results
+      nextPage.value = page.next
+      return
+    }
+    const matches = await searchGifs(termToFind || 'cat', request.signal)
     if (request.signal.aborted) return
     results.value = matches
-    lastQuery = q
+    lastQuery = termToFind
   } catch {
     if (!request.signal.aborted) error.value = t('picker.searchFailed')
   } finally {
@@ -85,6 +99,7 @@ async function find(term?: string) {
 }
 
 function previewFailed(event: Event, gif: SearchGif) {
+  if (gif.giphyId) return
   const img = event.target as HTMLImageElement
   if (img.src !== gif.url) img.src = gif.url
 }
@@ -92,6 +107,10 @@ function previewFailed(event: Event, gif: SearchGif) {
 async function select(gif: SearchGif) {
   if (selected.value) return
   cancelSearch()
+  if (gif.giphyId) {
+    emit('giphy', gif.url)
+    return
+  }
   selected.value = gif.url
   error.value = ''
   const request = new AbortController()
@@ -134,7 +153,7 @@ onBeforeUnmount(() => {
             v-for="emoji in group.items.split(' ')"
             :key="emoji"
             type="button"
-            class="grid min-h-10 place-items-center rounded-lg text-xl hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
+            class="tp-emoji grid min-h-10 place-items-center rounded-lg text-xl hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
             :aria-label="emoji"
             @mousedown.prevent @click="emit('emoji', emoji)"
           >{{ emoji }}</button>
@@ -142,11 +161,18 @@ onBeforeUnmount(() => {
       </section>
     </div>
     <div v-else class="flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain p-2.5">
+      <div class="flex items-center justify-between gap-2 text-xs shrink-0">
+        <span v-if="useGiphy" dir="ltr" class="font-bold">Powered by GIPHY</span>
+        <span v-else class="text-muted">{{ t('picker.source') }}</span>
+        <button v-if="key" type="button" class="text-primary underline" @click="useGiphy = !useGiphy; lastQuery = undefined; find()">{{ useGiphy ? 'Wikimedia' : 'GIPHY' }}</button>
+        <a v-else href="https://giphy.com/" target="_blank" rel="noopener noreferrer" class="text-primary underline">GIPHY ↗</a>
+      </div>
       <form class="flex shrink-0 gap-1.5" @submit.prevent="find()">
         <UInput v-model="query" class="min-w-0 flex-1" :ui="{ base: 'text-base' }" enterkeyhint="search" :aria-label="t('picker.search')" :placeholder="t('picker.search')" maxlength="80" />
         <UButton type="submit" :label="t('picker.find')" :disabled="!query.trim()" color="primary" variant="soft" />
       </form>
       <div class="flex shrink-0 gap-1.5 overflow-x-auto">
+        <UButton v-if="useGiphy" type="button" size="xs" variant="soft" :label="t('picker.trending')" @click="query = ''; find()" />
         <UButton v-for="prompt in prompts" :key="prompt.term" type="button" size="xs" color="neutral" variant="soft" :label="t(`picker.${prompt.label}`)" @click="find(prompt.term)" />
       </div>
       <p v-if="error" role="status" class="text-xs text-error">{{ error }}</p>
@@ -161,14 +187,26 @@ onBeforeUnmount(() => {
           :aria-label="gif.name"
           :disabled="!!selected"
           @click="select(gif)"
-        ><img :src="gif.preview" alt="" @error="previewFailed($event, gif)" class="absolute inset-0 size-full object-cover" decoding="async" loading="lazy" referrerpolicy="no-referrer"></button>
+        ><img :src="gif.preview" alt="" @error="previewFailed($event, gif)" class="absolute inset-0 size-full object-cover" decoding="async" loading="lazy" referrerpolicy="no-referrer">
+          <span v-if="gif.giphyId && gif.credit" dir="ltr" class="absolute bottom-0 inset-x-0 truncate bg-black/65 text-white text-[10px]">{{ gif.credit }}</span>
+        </button>
+        <UButton v-if="nextPage" :loading="searching" variant="soft" class="col-span-full justify-center" :label="t('picker.more')" @click="find(undefined, nextPage)" />
       </div>
-      <p class="shrink-0 text-[11px] text-muted">{{ t('picker.source') }}</p>
     </div>
   </section>
 </template>
 
 <style scoped>
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.tp-reduced-motion) .tp-emoji {
+    transition: transform 300ms var(--tp-spring);
+  }
+  @media (hover: hover) {
+    html:not(.tp-reduced-motion) .tp-emoji:hover { transform: translateY(-2px) scale(1.18) rotate(-6deg); }
+  }
+  html:not(.tp-reduced-motion) .tp-emoji:active { transform: scale(.83, .93); transition-duration: 70ms; }
+}
+
 .tp-gif-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr));

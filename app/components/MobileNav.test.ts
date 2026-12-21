@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import MobileNav from './MobileNav.vue'
+import Ripple from './canvasui/Ripple.vue'
 
 function menu(rtl = false) {
   const items = ['/', '/Magazine', '/friends', '/settings'].map(to => ({ to, label: to, icon: '' }))
@@ -21,6 +22,25 @@ function menu(rtl = false) {
 }
 
 describe('mobile navigation', () => {
+  it('keeps the navigation interactive and removes the fallback listener without WebGL', async () => {
+    const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+    const animate = vi.fn()
+    try {
+      const wrapper = mount({ components: { Ripple }, template: '<nav><Ripple /><button>Chats</button></nav>' })
+      const button = wrapper.get('button')
+      const canvas = wrapper.get('canvas')
+      Object.defineProperty(canvas.element, 'animate', { value: animate })
+      await button.trigger('pointerdown', { clientX: 20, clientY: 10 })
+      expect(animate).toHaveBeenCalledOnce()
+      const track = wrapper.element
+      wrapper.unmount()
+      track.dispatchEvent(new PointerEvent('pointerdown'))
+      expect(animate).toHaveBeenCalledOnce()
+    } finally {
+      context.mockRestore()
+    }
+  })
+
   it.each([false, true])('previews the tab under the finger, navigating once on release (rtl=%s)', async rtl => {
     const { wrapper, pointer } = menu(rtl)
     const destination = rtl ? 130 : 210

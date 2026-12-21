@@ -7,6 +7,7 @@ const props = defineProps<{
   active: number
   preview: number | null
   rtl: boolean
+  effects?: boolean
 }>()
 const emit = defineEmits<{ select: [path: string] }>()
 const dragged = ref<number | null>(null)
@@ -69,6 +70,7 @@ function suppressDragClick(event: MouseEvent) {
         @click.capture="suppressDragClick"
         @dragstart.prevent
       >
+        <LazyCanvasuiRipple v-if="effects" />
         <span v-if="position >= 0" class="indicator" aria-hidden="true" :style="{ transform: 'translateX(' + offset + '%)' }" />
         <NuxtLink
           v-for="(item, index) in items"
@@ -102,6 +104,7 @@ function suppressDragClick(event: MouseEvent) {
   box-shadow: 0 .5rem 1.5rem -.5rem color-mix(in srgb, var(--tp-accent) 18%, var(--tp-bg));
 }
 .track {
+  border-radius: 2rem;
   position: relative;
   display: grid;
   grid-template-columns: repeat(var(--tabs), minmax(0, 1fr));

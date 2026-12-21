@@ -327,10 +327,11 @@ export default defineNuxtConfig({
             "default-src 'self'",
             "script-src 'self' 'unsafe-inline'",
             "style-src 'self' 'unsafe-inline'",
-            "img-src 'self' data: blob: https://upload.wikimedia.org https://thumb.wikimedia.org",
+            "img-src 'self' data: blob: https://upload.wikimedia.org https://thumb.wikimedia.org https://*.giphy.com",
+            "frame-src 'self' https://giphy.com",
             "media-src 'self' blob:",
             "font-src 'self' data:",
-            "connect-src 'self' wss: ws: blob: https://commons.wikimedia.org https://upload.wikimedia.org" + (pushURL ? " " + pushURL : ""),
+            "connect-src 'self' wss: ws: blob: https://commons.wikimedia.org https://upload.wikimedia.org https://api.giphy.com" + (pushURL ? " " + pushURL : ""),
             "worker-src 'self' blob:",
             "object-src 'none'",
             "base-uri 'self'",
@@ -357,7 +358,7 @@ export default defineNuxtConfig({
     },
   },
   runtimeConfig: {
-    public: { appVersion, pushURL, pushKey },
+    public: { appVersion, pushURL, pushKey, giphyApiKey: process.env.NUXT_PUBLIC_GIPHY_API_KEY || "" },
   },
   vite: {
     define: { __APP_VERSION__: JSON.stringify(appVersion) },

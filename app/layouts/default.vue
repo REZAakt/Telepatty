@@ -275,6 +275,7 @@ watch(activeTab, (next, previous) => {
         :style="{ width: `${sidebarWidth}px` }"
         aria-label="main"
       >
+        <LazyCanvasuiRipple v-if="motion && !mobile && sidebarOpen" />
         <UButton
           v-for="n in nav"
           :key="n.to"
@@ -323,6 +324,7 @@ watch(activeTab, (next, previous) => {
       :items="nav"
       :active="activeTab"
       :preview="preview"
+      :effects="mobile && motion"
       :rtl="rtl"
       :counts="counts"
       @select="router.push($event)"

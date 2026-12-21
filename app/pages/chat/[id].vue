@@ -350,6 +350,21 @@ function removeStaged(item: (typeof staged.value)[number]) {
   if (!staged.value.length) stageOpen.value = false
 }
 
+async function sendGiphy(url: string) {
+  const messenger = getMessenger()
+  if (!messenger?.outbox || busy.value) return
+  pickerOpen.value = false
+  busy.value = true
+  try {
+    await messenger.sendChat(chatId.value, url)
+    useSounds().playSent()
+  } catch {
+    toast.add({ title: t('files.failed'), color: 'error' })
+  } finally {
+    busy.value = false
+  }
+}
+
 async function sendGif(file: File, credit: string) {
   const messenger = getMessenger()
   if (!messenger || !canQueueAttachment()) return
@@ -869,7 +884,7 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
             class="tp-compose-panel"
             @keydown.esc.stop="pickerOpen = false; pickerButton?.focus()"
           >
-            <ChatMediaPicker @emoji="insertEmoji" @gif="sendGif" />
+            <ChatMediaPicker @emoji="insertEmoji" @gif="sendGif" @giphy="sendGiphy" />
           </div>
         </div>
         <input ref="fileInput" type="file" multiple class="hidden" @change="onFilePick">
