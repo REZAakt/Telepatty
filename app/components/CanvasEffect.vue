@@ -62,7 +62,7 @@ async function mountEffect() {
       const { createBlaze } = await import('../lib/canvasui/blaze.js')
       if (disposed) return
       instance = createBlaze({ output: canvas }, {
-        height: .95, intensity: 1, smoke: .2, glow: .9, sparks: .94, sparkSize: 1.3, scale: .62, speed: 1,
+        height: .72, intensity: .65, smoke: .12, glow: .4, sparks: .45, speed: .65,
       })
       break
     }
@@ -146,13 +146,14 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .blaze {
   top: 100%;
   bottom: auto;
-  height: 3.75rem;
+  height: 3rem;
+  opacity: .68;
   transform: scaleY(-1);
   mask-image: linear-gradient(to right, black var(--read), #000b calc(var(--read) + 12%));
 }
 .blaze:dir(rtl) { mask-image: linear-gradient(to left, black var(--read), #000b calc(var(--read) + 12%)); }
 .fallback canvas { visibility: hidden; }
-.cloth::before, .blaze::before {
+.cloth::before, .blaze.fallback::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -162,15 +163,14 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   background: repeating-linear-gradient(115deg, #144565, #39c4cb 11%, #4163ba 20%, #144565 27%);
   animation: flutter 4s ease-in-out infinite alternate;
 }
-.blaze::before {
+.blaze.fallback::before {
   background:
     radial-gradient(ellipse at bottom, #fff3a3 3%, #ff6a1377 25%, transparent 62%) 0 100% / 53px 88% repeat-x,
     radial-gradient(ellipse at bottom, #ffba27, #ff4d1155 33%, transparent 72%) 0 100% / 79px 64% repeat-x;
   transform-origin: bottom;
-  animation: flicker 1.3s ease-in-out infinite alternate;
-  opacity: .4;
+  animation: flicker 2s ease-in-out infinite alternate;
+  opacity: .55;
 }
-.blaze.fallback::before { opacity: 1; }
 .fallback::after {
   content: '';
   position: absolute;

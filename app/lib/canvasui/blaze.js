@@ -251,10 +251,7 @@ void main () {
     smoke = billow * lit * mix(0.55, 1.0, hot) * uSmoke * 1.25;
   }
 
-  vec2 flamePos = vec2(pos.x / (52.0 * uScale), h * 2.2 - uTime * 1.8) + seed;
-  float flameHeight = 0.08 + 0.48 * pow(clamp(fbm3(flamePos), 0.0, 1.0), 1.7);
-  float flame = 1.0 - smoothstep(0.0, flameHeight, h);
-  float heat = (flame * 1.8 + base + spill) * uGlow + smoke;
+  float heat = (base * 0.8 + spill) * uGlow + smoke;
   heat *= 1.0 - smoothstep(0.8, 1.2, h);
   vec3 tone = hue(0.27 + 0.36 * clamp(heat * 1.1, 0.0, 1.0));
   outColor = vec4(tone * heat * 0.75 * uGain, 1.0);
