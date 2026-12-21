@@ -95,26 +95,50 @@ const nav = [
 const route = useRoute();
 const mainContent = ref<HTMLElement | null>(null);
 const mobile = useMediaQuery("(max-width: 767px)");
+const settings = useSettingsStore();
+const rtl = computed(() => settings.language === "fa");
+const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
+const motion = computed(() => !reduced.value && !settings.appearance.reducedMotion);
+const preview = ref<number | null>(null);
 let swipePage = -1;
+let width = 0;
+function resetSwipe() {
+  swipePage = -1;
+  preview.value = null;
+  mainContent.value?.style.removeProperty("--drag");
+}
 const { lengthX, lengthY } = useSwipe(mainContent, {
-  threshold: 80,
+  threshold: 10,
   passive: true,
   onSwipeStart(event) {
-    swipePage = -1;
+    resetSwipe();
     if (!mobile.value || event.touches.length !== 1) return;
-    if (event.composedPath().some(element => element instanceof HTMLElement && (
+    const page = nav.findIndex(item => item.to === (route.path.replace(/\/$/, "") || "/"));
+    if (page < 0 || event.composedPath().some(element => element instanceof HTMLElement && (
       element.matches("input, textarea, select, [contenteditable], [role=slider], [role=dialog], [data-swipe-navigation-ignore]") ||
       (element.scrollWidth > element.clientWidth && /auto|scroll/.test(getComputedStyle(element).overflowX))
     ))) return;
-    swipePage = nav.findIndex(item => item.to === (route.path.replace(/\/$/, "") || "/"));
+    swipePage = page;
+    width = mainContent.value!.clientWidth;
   },
-  onSwipeEnd(event, direction) {
-    if (swipePage < 0 || event.type === "touchcancel" || event.touches.length) return;
-    if (Math.abs(lengthX.value) <= Math.abs(lengthY.value)) return;
-    if (direction !== "left" && direction !== "right") return;
-    const forward = (direction === "right") === (document.documentElement.dir === "rtl");
-    const target = nav[swipePage + (forward ? 1 : -1)];
-    if (target) void router.push(target.to);
+  onSwipe() {
+    if (swipePage < 0) return;
+    if (Math.abs(lengthX.value) <= Math.abs(lengthY.value) * 1.2) return resetSwipe();
+    if (!motion.value) return;
+    const distance = lengthX.value * (rtl.value ? -1 : 1);
+    const progress = Math.min(1, Math.abs(distance) / (width * .42));
+    const next = swipePage + Math.sign(distance);
+    preview.value = nav[next] ? swipePage + Math.sign(distance) * progress : swipePage;
+    const drag = -Math.sign(lengthX.value) * progress * (nav[next] ? 44 : 12);
+    mainContent.value?.style.setProperty("--drag", drag + "px");
+  },
+  onSwipeEnd(event) {
+    const step = Math.sign(lengthX.value) * (rtl.value ? -1 : 1);
+    const target = swipePage >= 0 && nav[swipePage + step];
+    resetSwipe();
+    if (mobile.value && target && event.type === "touchend" && !event.touches.length && Math.abs(lengthX.value) >= 80) {
+      void router.push(target.to);
+    }
   },
 });
 const contacts = useContactsStore();
@@ -156,6 +180,17 @@ const currentNav = (to: string) => {
   if (to !== "/" && route.path.startsWith(`${to}/`)) return "location";
   return undefined;
 };
+const activeTab = computed(() => nav.findIndex(item => currentNav(item.to)));
+watch(activeTab, (next, previous) => {
+  resetSwipe();
+  const content = mainContent.value;
+  if (!content || !motion.value || next < 0 || previous < 0) return;
+  const direction = Math.sign(next - previous) * (rtl.value ? -1 : 1);
+  content.animate([
+    { transform: mobile.value ? `translateX(${direction * 32}px)` : "translateY(6px)", opacity: .78 },
+    { transform: "none", opacity: 1 },
+  ], { duration: 230, easing: "cubic-bezier(.2,.8,.2,1)" });
+}, { flush: "post" });
 </script>
 
 <template>
@@ -273,33 +308,25 @@ const currentNav = (to: string) => {
         <ChatList :focus-search="!inChat" />
       </aside>
 
-      <main ref="mainContent" class="flex-1 min-w-0 flex flex-col min-h-0">
+      <main
+        ref="mainContent"
+        class="tp-page flex-1 min-w-0 flex flex-col min-h-0"
+        :class="{ dragging: preview !== null }"
+        @touchstart.passive="($event.touches.length > 1) && resetSwipe()"
+      >
         <slot />
       </main>
     </div>
 
-    <!-- mobile bottom nav -->
-    <nav
+    <MobileNav
       v-if="!inChat && !inAccountFlow"
-      class="md:hidden shrink-0 tp-mobile-nav-shell"
-      :aria-label="t('nav.primary')"
-    >
-      <div class="tp-mobile-nav">
-        <NuxtLink
-          v-for="n in nav"
-          :key="n.to"
-          :to="n.to"
-          :aria-current="currentNav(n.to)"
-          class="tp-mobile-nav-link"
-        >
-          <span class="tp-mobile-nav-icon">
-            <UIcon :name="n.icon" class="size-5" />
-            <NavBadge :count="counts[n.to] || 0" class="absolute -top-1 -end-2" />
-          </span>
-          <span>{{ t(n.label) }}</span>
-        </NuxtLink>
-      </div>
-    </nav>
+      :items="nav"
+      :active="activeTab"
+      :preview="preview"
+      :rtl="rtl"
+      :counts="counts"
+      @select="router.push($event)"
+    />
 
     <ClientOnly>
       <InstallBanner v-if="!inAccountFlow && install.shouldShowBanner.value" />
@@ -314,67 +341,6 @@ const currentNav = (to: string) => {
 </template>
 
 <style scoped>
-.tp-mobile-nav-shell {
-  padding: 0.35rem 0.625rem max(0.5rem, env(safe-area-inset-bottom));
-  padding-left: max(0.625rem, env(safe-area-inset-left));
-  padding-right: max(0.625rem, env(safe-area-inset-right));
-}
-
-.tp-mobile-nav {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.25rem;
-  padding: 0.25rem;
-  border: 1px solid color-mix(in srgb, var(--tp-accent) 20%, var(--tp-border));
-  border-radius: 1.25rem;
-  background: linear-gradient(160deg, color-mix(in srgb, var(--tp-accent) 9%, var(--tp-panel)), var(--tp-panel) 65%);
-  box-shadow: 0 0.5rem 1.5rem -0.5rem color-mix(in srgb, var(--tp-accent) 18%, var(--tp-bg));
-}
-
-.tp-mobile-nav-link {
-  --nav-highlight: color-mix(in srgb, var(--tp-accent) 48%, var(--ui-text));
-  display: flex;
-  min-height: 3.125rem;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.15rem;
-  border: 1px solid transparent;
-  border-radius: 1rem;
-  color: var(--ui-text-muted);
-  font-size: clamp(0.625rem, 3.1vw, 0.75rem);
-  font-weight: 600;
-  line-height: 1.3;
-  text-align: center;
-  transition: background-color 160ms ease, color 160ms ease, transform 160ms ease;
-}
-
-.tp-mobile-nav-link[aria-current] {
-  color: var(--nav-highlight);
-  border-color: color-mix(in srgb, var(--tp-accent) 24%, transparent);
-  background: color-mix(in srgb, var(--tp-accent) 13%, var(--tp-panel));
-}
-
-.tp-mobile-nav-link:focus-visible {
-  outline: 2px solid var(--nav-highlight);
-  outline-offset: -2px;
-}
-
-.tp-mobile-nav-link:active {
-  transform: scale(0.96);
-}
-
-.tp-mobile-nav-icon {
-  position: relative;
-  display: grid;
-  width: 2.5rem;
-  height: 1.6rem;
-  place-items: center;
-  border-radius: 0.65rem;
-}
-
-.tp-mobile-nav-link[aria-current] .tp-mobile-nav-icon {
-  background: color-mix(in srgb, var(--tp-accent) 15%, transparent);
-}
-
+.tp-page { transition: translate 300ms var(--tp-spring); }
+.tp-page.dragging { translate: var(--drag) 0; transition: none; }
 </style>

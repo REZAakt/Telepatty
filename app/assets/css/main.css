@@ -83,6 +83,38 @@ body::before {
   display: none;
 }
 
+:root {
+  --tp-spring: cubic-bezier(.22, 1.42, .36, 1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.tp-reduced-motion) :is(.tp-press, a.tp-panel):not(:disabled, [aria-disabled="true"]) {
+    transition: scale 330ms var(--tp-spring), translate 330ms var(--tp-spring),
+      background-color 150ms ease, color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    html:not(.tp-reduced-motion) :is(.tp-press, a.tp-panel):not(:disabled, [aria-disabled="true"]):hover {
+      translate: 0 -1px;
+    }
+
+    html:not(.tp-reduced-motion) a.tp-panel:hover {
+      box-shadow: 0 4px 12px color-mix(in srgb, var(--tp-accent) 10%, transparent);
+    }
+  }
+
+  html:not(.tp-reduced-motion) :is(.tp-press, a.tp-panel):not(:disabled, [aria-disabled="true"]):active {
+    translate: 0 1px;
+    scale: var(--press-x, .95) var(--press-y, .91);
+    transition-duration: 75ms;
+  }
+
+  :is(a.tp-panel, .tp-row, .tp-press.w-full) {
+    --press-x: .985;
+    --press-y: .96;
+  }
+}
+
 .tp-panel {
   background: color-mix(in srgb, var(--tp-panel) 92%, transparent);
   border: 1px solid var(--tp-border);
