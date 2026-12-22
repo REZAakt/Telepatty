@@ -92,6 +92,7 @@ describe("crawler files vs the PWA navigation fallback", () => {
       navigationDenyList().some((re) => re.test(path));
 
     expect(denied("/sitemap.xml")).toBe(true);
+    expect(denied("/BingSiteAuth.xml")).toBe(true);
     expect(denied("/robots.txt")).toBe(true);
     expect(denied("/icons/icon-192.png")).toBe(true); // pre-existing rule, kept
     // the SPA fallback still owns the real app routes (deep links keep working)

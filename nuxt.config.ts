@@ -493,6 +493,7 @@ export default defineNuxtConfig({
       navigateFallbackDenylist: [
         /^\/icons\//,
         /^\/sitemap\.xml$/,
+        /^\/BingSiteAuth\.xml$/,
         /^\/robots\.txt$/,
       ],
       runtimeCaching: [],
