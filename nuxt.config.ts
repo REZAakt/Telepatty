@@ -4,23 +4,16 @@ import {
   readdirSync,
   writeFileSync,
   mkdirSync,
-  copyFileSync,
   existsSync,
 } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { NuxtConfig } from "nuxt/config";
 import { PREFS_BOOT_SCRIPT } from "./core/prefs-inline";
-import {
-  articleBodyHtml,
-  articleHeadHtml,
-  injectIntoShell,
-  listHeadHtml,
-  resolveOgImage,
-} from "./core/Magazine/seo";
+import { publicLanguage } from "./core/public-routes";
+import { publicHtml, publicIndexes } from "./core/public-html";
 import {
   articleFile,
-  articlePath,
   buildArticle,
   byNewest,
   normalizeCategories,
@@ -60,8 +53,7 @@ try {
   /* keep fallback */
 }
 
-/* The ONE source of truth for the sitemap: `content/Magazine/*.md` plus the Nuxt page
- * files. `core/Magazine/sitemap.ts` (fs + pure helpers, unit-tested) turns that
+/* The ONE source of truth for the sitemap: `content/Magazine/*.md` plus publicIndexes. `core/Magazine/sitemap.ts` (fs + pure helpers, unit-tested) turns that
  * folder into the `<url>` entries `@nuxtjs/sitemap` publishes — absolute URLs whose
  * `lastmod` is the article's OWN frontmatter date (`updated`/`updatedAt`/`date`),
  * never the build clock, with drafts and title-less files excluded — and into the
@@ -87,9 +79,6 @@ try {
   /* no content dir yet — skip quietly */
 }
 const MagazineArticleRoutes = articleRoutes(MagazineArticles);
-const publishedMagazineRoutes = new Set(MagazineArticles.map((a) => articlePath(a.slug, a.language)));
-const missingMagazineRoutes = MagazineArticleRoutes.filter((path) => !publishedMagazineRoutes.has(path));
-
 /* robots.txt stays ours (@nuxtjs/robots is not installed) and must advertise the
  * sitemap on the SAME origin the module builds its URLs from. */
 writeFileSync(
@@ -316,6 +305,7 @@ export default defineNuxtConfig({
         // The script lives in core/prefs-inline.ts and is kept in parity with
         // applyPrefsToDocument() by core/prefs.test.ts.
         { innerHTML: PREFS_BOOT_SCRIPT },
+        { innerHTML: `try{if(localStorage.getItem("tp.account-present")||localStorage.getItem("tp.prefs.v1"))document.documentElement.dataset.skipPreview=""}catch{}` },
       ],
       meta: [
         { charset: "utf-8" },
@@ -366,6 +356,7 @@ export default defineNuxtConfig({
   },
   runtimeConfig: {
     public: {
+      siteOrigin,
       appVersion, pushURL, pushKey,
       giphyApiKey: process.env.NUXT_PUBLIC_GIPHY_API_KEY || "",
       releasePublicKey: process.env.TELEPATTY_RELEASE_PUBKEY || "",
@@ -417,39 +408,32 @@ export default defineNuxtConfig({
    * every `<loc>` is built from — the same value robots.txt advertises. */
   site: {
     url: siteOrigin,
+    trailingSlash: true,
     name: "Telepatty",
     description: "Telepatty — serverless end-to-end encrypted messenger",
   },
 
-  /* @nuxtjs/sitemap — the sitemap is generated, never authored:
-   * - page routes (`/`, `/friends`, `/Magazine`, …) are discovered from the Nuxt
-   *   page files (module default, on purpose: pages are the source of truth);
-   * - the internal, auth-gated screens are removed again by `exclude` below: /add,
-   *   /lock and /onboarding only render a form/overlay, carry no crawlable content
-   *   and have no SEO value — indexing them would just be noise;
-   * - article URLs come from `sitemap.urls`, resolved at BUILD time by the pure
-   *   helpers in `core/Magazine/sitemap.ts` — the same markdown/frontmatter the app
-   *   reads — so dropping a file into `content/Magazine/` is the only step needed
-   *   for it to appear (and a `draft: true` file never appears);
-   * - `autoLastmod` stays OFF (module default, pinned): `lastmod` must be the
-   *   article's own date, never the moment the site was built, so a rebuild without
-   *   content changes cannot claim every page changed.
-   * `exclude` is matched against the URL PATHNAME of the FINAL merged URL set (the
-   * module filters in its runtime builder), so it catches both the page and the
-   * prerender source; the `/**` variants only guard against someone adding
-   * `app/pages/add/…` later. Nothing else matches these patterns. */
+  // Only pages accessible without a local identity belong in the sitemap.
   sitemap: {
     autoLastmod: false,
-    exclude: [
-      "/add",
-      "/add/**",
-      "/lock",
-      "/lock/**",
-      "/onboarding",
-      "/onboarding/**",
-      ...missingMagazineRoutes,
-    ],
-    urls: () => sitemapUrls(MagazineArticles, { origin: siteOrigin, baseURL }),
+    excludeAppSources: true,
+    urls: () => {
+      const base = siteOrigin + basePath(baseURL);
+      const entries = [
+        ...publicIndexes.map(path => ({loc: base + path})),
+        ...sitemapUrls(MagazineArticles, { origin: siteOrigin, baseURL }),
+      ];
+      const published = new Set(entries.map(entry => entry.loc));
+      return entries.map(entry => {
+        const path = entry.loc.slice(base.length);
+        const fa = path.replace(/^\/en\//, "/").replace(/^\/Magazine\/en\//, "/Magazine/");
+        const en = fa === "/" ? "/en/" : fa.replace(/^\/Magazine\//, "/Magazine/en/");
+        if (!published.has(base + fa) || !published.has(base + en)) return entry;
+        return { ...entry, alternatives: [fa, en].map(url => ({
+          hreflang: publicLanguage(url)!, href: base + url,
+        })) };
+      });
+    },
   },
 
   pwa: {
@@ -486,7 +470,7 @@ export default defineNuxtConfig({
        * `xml` + `txt` keep them in the precache manifest, so the service worker can
        * answer with the real bytes (offline too) instead of having nothing to serve. */
       globPatterns: ["**/*.{js,css,html,xml,txt,png,svg,ico,woff,woff2}"],
-      navigateFallback: `${baseURL}`,
+      navigateFallback: `${baseURL}200.html`,
       /* …and they must ALSO bypass the SPA navigation fallback. `navigateFallback`
        * is bound to `/` (`createHandlerBoundToURL('/')`), so opening
        * https://telepatty.ir/sitemap.xml in a browser (where the SW is active) was
@@ -511,67 +495,26 @@ export default defineNuxtConfig({
   nitro: {
     preset: "static",
     /* Each article gets its own prerendered entry so GitHub Pages answers 200
-     * for the sitemap URLs instead of the 404 fallback. With ssr:false the
-     * emitted HTML is still the app shell (no article text) — see
-     * content/README.md for the SEO note. */
+     * for the sitemap URLs. The hook below adds the static content. */
     prerender: {
       crawlLinks: true,
-      routes: ["/Magazine", ...MagazineArticleRoutes],
+      routes: [...publicIndexes, ...MagazineArticleRoutes, "/onboarding", "/settings", "/friends", "/lock", "/add"],
     },
   },
   devtools: { enabled: false },
   hooks: {
-    "nitro:build:public-assets": () => {
-      // SPA fallback for GitHub Pages deep links
-      const out = ".output/public";
-      if (existsSync(out)) copyFileSync(`${out}/index.html`, `${out}/404.html`);
-    },
     "nitro:init"(nitro) {
-      // Inject per-article head tags + crawlable text into each prerendered
-      // Magazine shell while it is generated (keeps `ssr: false` intact —
-      // no server runtime, the messenger is untouched).
-      // `prerender:generate` runs BEFORE the file is written and `contents`
-      // is the buffer-backed property nitro actually persists.
       nitro.hooks.hook("prerender:generate", (route) => {
-        if (typeof route.contents !== "string") return;
-        const m = /\/Magazine(?:\/(?:en\/)?([^/?#]+))?\/?$/.exec(route.route);
-        if (!m) return;
-        if (m[1]) {
-          const articles = loadMagazineSeoArticles();
-          const path = m[0].replace(/\/$/, "");
-          const article = articles.find((a) => articlePath(a.slug, a.language) === path);
-          if (!article) {
-            route.contents = injectIntoShell(
-              route.contents,
-              `${listHeadHtml({ origin: siteOrigin, baseURL })}\n<meta name="robots" content="noindex">`,
-              "",
-            );
-            return;
-          }
-          // build-time warning when og:image falls back (SVG/WebP/missing cover)
-          const image = resolveOgImage(article, {
-            origin: siteOrigin,
-            baseURL,
-            exists: MagazineCoverExists,
-          });
-          if (image.warning) console.warn(image.warning);
-          route.contents = injectIntoShell(
-            route.contents,
-            articleHeadHtml(article, {
-              origin: siteOrigin,
-              baseURL,
-              exists: MagazineCoverExists,
-              translated: articles.some((a) => a.slug === article.slug && a.language !== article.language),
-            }),
-            articleBodyHtml(article),
-          );
-        } else {
-          route.contents = injectIntoShell(
-            route.contents,
-            listHeadHtml({ origin: siteOrigin, baseURL }),
-            "",
-          );
+        // Nuxt also queues /index.html. Only / may write the homepage.
+        if (route.route === "/index.html") {
+          route.skip = true;
+          return;
         }
+        if (typeof route.contents !== "string" || !route.contents.includes('<div id="__nuxt"')) return;
+        route.contents = publicHtml(route.contents, route.route, {origin: siteOrigin, baseURL},
+          loadMagazineSeoArticles(),
+          lang => readFileSync(new URL(`./content/landing/${lang}.md`, import.meta.url), "utf8"),
+          MagazineCoverExists);
       });
     },
   },

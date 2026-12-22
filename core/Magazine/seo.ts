@@ -112,7 +112,7 @@ function canonicalFor(
   article: Pick<RzArticle, "slug" | "language">,
   opts: SeoOriginOptions,
 ): string {
-  return `${opts.origin}${opts.baseURL.replace(/\/$/, "")}${articlePath(article.slug, article.language)}/`;
+  return `${opts.origin}${opts.baseURL.replace(/\/$/, "")}${articlePath(article.slug, article.language)}`;
 }
 
 /** The <head> tags for one article. Values are escaped; never raw frontmatter. */
@@ -154,10 +154,10 @@ export function articleHeadHtml(
 }
 
 /** Generic <head> tags for the /Magazine/ index page. */
-export function listHeadHtml(opts: SeoOriginOptions): string {
-  const canonical = `${opts.origin}${opts.baseURL}Magazine/`;
-  const title = "Magazine — Telepatty";
-  const description =
+export function listHeadHtml(opts: SeoOriginOptions, page?: {path:string;title:string;description:string}): string {
+  const canonical = `${opts.origin}${opts.baseURL}${page?.path ?? 'Magazine/'}`;
+  const title = page?.title ?? "Magazine — Telepatty";
+  const description = page?.description ??
     "The Telepatty magazine: articles and announcements from the serverless messenger.";
   const ogImage = `${opts.origin}${opts.baseURL}media/og-default.png`;
   const meta = (attrs: string) => `    <meta ${attrs}>`;

@@ -130,10 +130,12 @@ MDN | https://developer.mozilla.org
   `nuxt generate` — there is no `public/sitemap.xml` in the repo, and none may be
   added (the old hand-generated file is gone; `core/pwa-config.test.ts` fails if it
   comes back). Two sources feed it automatically:
-  - **page routes** (`/`, `/add`, `/friends`, `/lock`, `/onboarding`, `/Magazine`,
-    `/settings`) come from the Nuxt page files, i.e. `app/pages/**` is the source of
-    truth (module default). To keep one out of the index, list it in
-    `sitemap.exclude`.
+  - **public pages** are listed in `core/public-html.ts`. The landing pages
+    (`/`, `/en/`) and magazine indexes (`/Magazine/`, `/Magazine/en/`) are public.
+    App route discovery is disabled. Only published URLs belong in this list.
+    Edit the landing copy in `content/landing/fa.md` and `content/landing/en.md`.
+    Keep the field names, two-line H1, two H2 sections and three guide headings.
+    Each FAQ is an H3 followed by its answer. Text is escaped, with no inline HTML.
   - **articles** come from this folder: `sitemap.urls` is resolved at build time by
     the pure helpers in `core/Magazine/sitemap.ts`, which read
     `content/Magazine/*.md` through the same frontmatter parser the app uses.
@@ -158,18 +160,16 @@ MDN | https://developer.mozilla.org
   `https://telepatty.ir/sitemap.xml` in a browser renders the app's 404 page even
   though the file is on the server — curl/Googlebot never run the SW, so they always
   read the real XML (`core/pwa-config.test.ts` pins both halves).
-- **At generate time** (a `prerender:route` hook in `nuxt.config.ts`, running
+- **At generate time** (a `prerender:generate` hook in `nuxt.config.ts`, running
   inside plain `nuxt generate`) each prerendered shell is rewritten with the
-  pure builders from `core/Magazine/seo.ts` (unit-tested):
+  pure builders from `core/public-html.ts` and `core/Magazine/seo.ts` (unit-tested):
   - per-edition `<title>`, meta description, canonical
     (`<origin>/Magazine/<slug>/` or `<origin>/Magazine/en/<slug>/`), alternate
     language links when both editions exist, `og:title`, `og:description`,
     `og:type=article`, `og:url`, `og:image` (absolute PNG/JPG URL — falls back
-    to `media/og-default.png` for SVG/WebP/missing covers, with a build
-    warning), `twitter:card=summary_large_image` and
+    to `media/og-default.png` for SVG/WebP/missing covers), `twitter:card=summary_large_image` and
     `article:published_time`; the generic shell tags are stripped first so the
-    document never carries two `<title>` tags. `/Magazine/` gets a generic
-    version of the same tags.
+    document never carries two `<title>` tags. The two magazine indexes include localized links to every published article.
   - the article **text as crawlable HTML** inside `<div id="__nuxt">`. The SPA
     replaces it when the article route mounts (there is no hydration at all
     with `ssr: false`, so there are no hydration errors and no wrong-content

@@ -57,7 +57,7 @@ export function articleFile(file: string): Pick<RzArticle, "slug" | "language"> 
 }
 
 export function articlePath(slug: string, language: AppLocale): string {
-  return `/Magazine/${language === "en" ? "en/" : ""}${encodeURIComponent(slug)}`;
+  return `/Magazine/${language === "en" ? "en/" : ""}${encodeURIComponent(slug)}/`;
 }
 
 export function otherArticleLanguage(language: AppLocale): AppLocale {

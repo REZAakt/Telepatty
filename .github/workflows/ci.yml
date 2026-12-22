@@ -44,3 +44,8 @@ jobs:
         run: pnpm run generate
         env:
           TELEPATTY_BASE_URL: /
+
+      - name: Verify published URLs and generated HTML
+        run: |
+          test -s .output/public/sitemap.xml
+          pnpm exec vitest run core/pwa-config.test.ts

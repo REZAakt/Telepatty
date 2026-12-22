@@ -54,27 +54,27 @@ const articles = () => [...listArticles(CONTENT_DIR), ...listArticles(fixtureDir
 const urls = () => sitemapUrls(articles(), { origin: ORIGIN });
 const locs = () => urls().map((u) => u.loc);
 const entryFor = (slug: string) =>
-  urls().find((u) => u.loc.endsWith(`/Magazine/${slug}`));
+  urls().find((u) => u.loc.endsWith(`/Magazine/${slug}/`));
 
 describe("a new markdown file is all it takes to enter the sitemap", () => {
   const NAME = "tmp-sitemap-article.md";
 
   it("adds the article URL on the next build, with ITS frontmatter date — and drops it when the file is gone", () => {
-    expect(locs()).not.toContain(`${ORIGIN}/Magazine/tmp-sitemap-article`);
+    expect(locs()).not.toContain(`${ORIGIN}/Magazine/tmp-sitemap-article/`);
 
     const file = addTempArticle(
       NAME,
       "title: 'Temp sitemap article'\ndate: 2026-01-02",
     );
-    expect(locs()).toContain(`${ORIGIN}/Magazine/tmp-sitemap-article`);
+    expect(locs()).toContain(`${ORIGIN}/Magazine/tmp-sitemap-article/`);
     expect(entryFor("tmp-sitemap-article")?.lastmod).toBe("2026-01-02");
     // the same file also feeds the prerender list, so the URL answers 200, not 404
     expect(articleRoutes(articles())).toContain(
-      "/Magazine/tmp-sitemap-article",
+      "/Magazine/tmp-sitemap-article/",
     );
 
     removeTempArticle(file); // deleting the content removes the URL — nothing else to edit
-    expect(locs()).not.toContain(`${ORIGIN}/Magazine/tmp-sitemap-article`);
+    expect(locs()).not.toContain(`${ORIGIN}/Magazine/tmp-sitemap-article/`);
   });
 
   it("matches the published markdown exactly (the count the build logs)", () => {
@@ -102,10 +102,10 @@ describe("a new markdown file is all it takes to enter the sitemap", () => {
 
   it("publishes only existing translations and still builds both browser routes", () => {
     addTempArticle("tmp-english-only.en.md", "title: 'English only'\ndate: 2026-01-02");
-    expect(locs()).toContain(`${ORIGIN}/Magazine/en/tmp-english-only`);
-    expect(locs()).not.toContain(`${ORIGIN}/Magazine/tmp-english-only`);
+    expect(locs()).toContain(`${ORIGIN}/Magazine/en/tmp-english-only/`);
+    expect(locs()).not.toContain(`${ORIGIN}/Magazine/tmp-english-only/`);
     expect(articleRoutes(articles())).toEqual(expect.arrayContaining([
-      "/Magazine/tmp-english-only", "/Magazine/en/tmp-english-only",
+      "/Magazine/tmp-english-only/", "/Magazine/en/tmp-english-only/",
     ]));
   });
 });
@@ -131,7 +131,7 @@ describe("excluded files never reach the sitemap (same rules as the app)", () =>
     expect(all).not.toContain("tmp-notitle");
     expect(all).not.toContain("_tmp-partial");
     // the real, published articles are untouched by the experiment above
-    expect(locs()).toContain(`${ORIGIN}/Magazine/hello-Magazine`);
+    expect(locs()).toContain(`${ORIGIN}/Magazine/hello-Magazine/`);
   });
 });
 
@@ -147,7 +147,7 @@ describe("dates come from the content, never from the build clock", () => {
   it('an article without a date gets NO lastmod at all (never "now")', () => {
     addTempArticle("tmp-nodate.md", "title: 'No date'");
     expect(entryFor("tmp-nodate")).toEqual({
-      loc: `${ORIGIN}/Magazine/tmp-nodate`,
+      loc: `${ORIGIN}/Magazine/tmp-nodate/`,
     });
     expect("lastmod" in entryFor("tmp-nodate")!).toBe(false);
 
@@ -170,7 +170,7 @@ describe("url shapes", () => {
         origin: "https://telepatty.ir/",
         baseURL: "/preview/",
       }),
-    ).toEqual([{ loc: "https://telepatty.ir/preview/Magazine/a" }]);
+    ).toEqual([{ loc: "https://telepatty.ir/preview/Magazine/a/" }]);
   });
 
   it("prerenders both language routes without duplicates", () => {
@@ -180,6 +180,6 @@ describe("url shapes", () => {
         { slug: "x", language: "en", lastmod: "2026-01-01" },
         { slug: "y", language: "en", lastmod: "" },
       ]),
-    ).toEqual(["/Magazine/x", "/Magazine/en/x", "/Magazine/y", "/Magazine/en/y"]);
+    ).toEqual(["/Magazine/x/", "/Magazine/en/x/", "/Magazine/y/", "/Magazine/en/y/"]);
   });
 });

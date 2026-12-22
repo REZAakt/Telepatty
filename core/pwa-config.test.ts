@@ -103,7 +103,7 @@ describe("crawler files vs the PWA navigation fallback", () => {
   });
 
   it("keeps a navigation fallback bound to the shell", () => {
-    expect(/navigateFallback:\s*`\$\{baseURL\}`/.test(raw)).toBe(true);
+    expect(/navigateFallback:\s*`\$\{baseURL\}200\.html`/.test(raw)).toBe(true);
   });
 });
 
@@ -113,7 +113,7 @@ describe("@nuxtjs/sitemap wiring (the sitemap is generated, never authored)", ()
     expect(/sitemap:\s*\{[\s\S]*?autoLastmod:\s*false/.test(raw)).toBe(true);
     // the article URLs are handed to the module by the pure content helpers
     expect(
-      /sitemap:\s*\{[\s\S]*?urls:\s*\(\)\s*=>\s*sitemapUrls\(/.test(raw),
+      /sitemap:\s*\{[\s\S]*?urls:\s*\(\)\s*=>[\s\S]*?sitemapUrls\(/.test(raw),
     ).toBe(true);
     expect(/site:\s*\{[\s\S]*?url:\s*siteOrigin/.test(raw)).toBe(true);
   });
@@ -129,37 +129,9 @@ describe("@nuxtjs/sitemap wiring (the sitemap is generated, never authored)", ()
 });
 
 describe("the internal app screens stay out of the sitemap", () => {
-  /** `sitemap.exclude` globs, compiled the way the module matches URL pathnames. */
-  const excludePatterns = () =>
-    [...arrayLiteral("exclude").matchAll(/[\"']([^\"']+)[\"']/g)].map((m) =>
-      globToRegExp(m[1]!),
-    );
-  const excluded = (path: string) =>
-    excludePatterns().some((re) => re.test(path));
-
-  it("excludes /add, /lock and /onboarding (and any future subroute under them)", () => {
-    for (const path of [
-      "/add",
-      "/lock",
-      "/onboarding",
-      "/add/invite",
-      "/lock/verify",
-      "/onboarding/step-2",
-    ]) {
-      expect(excluded(path), path).toBe(true);
-    }
-  });
-
-  it("touches no indexable page and no article", () => {
-    const kept = [
-      "/",
-      "/friends",
-      "/settings",
-      "/Magazine",
-      "/Magazine/add-friends",
-      "/Magazine/hello-Magazine",
-    ];
-    for (const path of kept) expect(excluded(path), path).toBe(false);
+  it("only adds explicitly published URLs", () => {
+    expect(raw).toMatch(/excludeAppSources:\s*true/);
+    expect(raw).toContain("...publicIndexes.map");
   });
 
   /** Runs only when a build is present (CI checks it right after `pnpm test`; locally after `pnpm generate`). */
@@ -175,9 +147,9 @@ describe("the internal app screens stay out of the sitemap", () => {
       );
       for (const kept of [
         "https://telepatty.ir/",
-        "https://telepatty.ir/friends",
-        "https://telepatty.ir/settings",
-        "https://telepatty.ir/Magazine",
+        "https://telepatty.ir/en/",
+        "https://telepatty.ir/Magazine/en/",
+        "https://telepatty.ir/Magazine/",
       ]) {
         expect(locs, kept).toContain(kept);
       }
@@ -192,6 +164,14 @@ describe("the internal app screens stay out of the sitemap", () => {
           `https://telepatty.ir${articlePath(a.slug, a.language)}`,
         );
       expect(locs.length).toBe(4 + articles.length);
+      for (const loc of locs) {
+        const html = readFileSync(join(process.cwd(), ".output/public", new URL(loc).pathname, "index.html"), "utf8");
+        expect(html, loc).toContain(`rel="canonical" href="${loc}"`);
+        expect(html, loc).not.toContain("noindex");
+        expect(html.match(/id="__nuxt"/g), loc).toHaveLength(1);
+        expect(html.match(/<h1>/g), loc).toHaveLength(1);
+        expect(html, loc).toContain("application/ld+json");
+      }
     },
   );
 });

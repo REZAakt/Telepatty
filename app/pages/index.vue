@@ -1,10 +1,13 @@
 <script setup lang="ts">
+definePageMeta({ alias: ['/en'] })
+const identity = useIdentityStore()
 const { t } = useI18n()
-usePageTitle(() => t('chats.title'))
+if (identity.exists) usePageTitle(() => t('chats.title'))
 </script>
 
 <template>
-  <div class="flex flex-1 min-h-0 flex-col">
+  <LazyPublicHome v-if="!identity.exists" />
+  <div v-else class="flex flex-1 min-h-0 flex-col">
     <div class="flex flex-1 min-h-0 flex-col lg:hidden">
       <ChatList focus-search />
     </div>

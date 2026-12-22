@@ -50,6 +50,7 @@ const create = async () => {
   if (busy.value || !passValid.value || nameInvalid.value) return
   busy.value = true
   try {
+    await settings.persist()
     const lockPass = wantLock.value && pass.value ? pass.value : undefined
     if (restoreMode.value) {
       const ok = await identity.restore(restoreNsec.value.trim(), name.value, lockPass)

@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { en, fa_ir } from '@nuxt/ui/locale'
 
+import { publicLanguage } from '~~/core/public-routes'
+
+const route = useRoute()
+const identity = useIdentityStore()
+const publicPage = computed(() => !identity.exists && !!publicLanguage(route.path))
 const { t } = useI18n()
 const { attach } = useInviteHash()
 const { dir } = useHtmlDir()
@@ -19,7 +24,18 @@ onMounted(() => {
   attach()
 })
 
-useHead(() => ({ title: t('app.name') }))
+// Hand off the static tags before Unhead starts tracking the live elements.
+document.head.querySelectorAll([
+  'meta[property^="og:"]', 'meta[name^="twitter:"]', 'meta[property^="article:"]',
+  'link[hreflang]', 'link[rel="canonical"]', 'meta[name="robots"]',
+].join(',')).forEach(tag => tag.remove())
+const schema = document.head.querySelector('script[data-public-schema]')
+watch(() => route.path, () => schema?.remove(), { once: true })
+
+useHead(() => ({
+  title: t('app.name'),
+  meta: publicLanguage(route.path) ? [] : [{ name: 'robots', content: 'noindex' }],
+}))
 
 </script>
 
@@ -27,7 +43,7 @@ useHead(() => ({ title: t('app.name') }))
 <template>
   <UApp :locale="uiLocale" :toaster="{ position: toastPosition, max: 1 }">
     <NuxtLoadingIndicator color="var(--tp-accent)" :height="2" />
-    <NuxtLayout>
+    <NuxtLayout :name="publicPage ? 'visitor' : 'default'">
       <NuxtPage />
     </NuxtLayout>
   </UApp>

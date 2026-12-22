@@ -1,3 +1,4 @@
+import { entryRedirect, publicLanguage } from '~~/core/public-routes'
 import { configurePush, refreshPush } from '../services/push'
 import { acquireTabLock } from '~~/core/tab-lock'
 import { activateLocale } from '../composables/useAppLocale'
@@ -55,39 +56,30 @@ export default defineNuxtPlugin(async () => {
   const route = useRoute()
   const path = route.path
 
-  if (!identity.exists) {
-    // requirement: NOTHING is usable before the identity exists — the
-    // onboarding flow is the only allowed route (the old /add exception let
-    // people browse the app without an account).
-    if (!path.startsWith('/onboarding')) {
-      await router.replace('/onboarding')
-    }
-  } else if (identity.locked) {
-    if (/^\/chat\/[a-f0-9]{64}$/.test(path)) ui.pendingChat = path
-    if (!path.startsWith('/lock')) await router.replace('/lock')
-  } else if (path.startsWith('/onboarding') || path.startsWith('/lock')) {
-    await router.replace('/')
+  const guestLanguage = publicLanguage(path) ?? (route.query?.lang === 'fa' || route.query?.lang === 'en' ? route.query?.lang : undefined)
+  if (!identity.exists && guestLanguage && settings.language !== guestLanguage) {
+    settings.language = guestLanguage
+    await activateLocale(useNuxtApp().$i18n, guestLanguage)
   }
+  // The URL selects the visitor's language. Never overwrite a member's preference.
+  function visit(target: string) {
+    if (identity.locked && /^\/chat\/[a-f0-9]{64}$/.test(target)) ui.pendingChat = target
+    const lang = publicLanguage(target)
+    if (!identity.exists && lang && settings.language !== lang) settings.language = lang
+    return entryRedirect(target, identity)
+  }
+  const redirect = visit(path)
+  if (redirect) await router.replace(redirect)
+  router.beforeEach(to => visit(to.path))
 
-  /**
-   * ONE guard for EVERY navigation, not just boot.
-   *
-   * The lock used to be checked ONCE at boot, so after unlocking — or after
-   * tapping the header lock button — changing the page never asked for the
-   * passphrase again (the reported «قفلی که گذاشتی وقتی صفحه رو عوض کنی دیگه
-   * نمیپرسه قفل رو وارد کن»). Both gates now run on every route change, so a
-   * locked app cannot be navigated past.
-   */
-  router.beforeEach((to) => {
-    if (!identity.exists) return to.path.startsWith('/onboarding') ? true : '/onboarding'
-    if (identity.locked) {
-      if (/^\/chat\/[a-f0-9]{64}$/.test(to.path)) ui.pendingChat = to.path
-      return to.path.startsWith('/lock') ? true : '/lock'
-    }
-    // unlocked: onboarding and lock are dead ends
-    if (to.path.startsWith('/onboarding') || to.path.startsWith('/lock')) return '/'
-    return true
-  })
+  // This hint only prevents the public HTML flashing during IndexedDB startup.
+  // Access decisions always use the actual identity above.
+  watch(() => identity.exists, exists => {
+    try {
+      if (exists) localStorage.setItem('tp.account-present', '1')
+      else localStorage.removeItem('tp.account-present')
+    } catch { /* storage may be restricted */ }
+  }, { immediate: true })
 
   /**
    * Settings → Relays / Connection edits must reach the RUNNING transports: both

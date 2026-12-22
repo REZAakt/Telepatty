@@ -1,15 +1,19 @@
 <script setup lang="ts">
 import { articlePath, type RzCategory } from "~~/core/Magazine/articles";
 import { pageTitle } from "~~/core/page-title";
-
+import { magazinePath } from '~~/core/public-routes'
 /**
  * Magazine home: category chips (filter), search (title/description/tags),
  * responsive card grid, empty/no-result states, and a wide-screen side column
  * with the 5 newest articles (hidden on mobile).
  */
+definePageMeta({ alias: ['/Magazine/en'] })
 const { t } = useI18n();
-const { loading, categories, articles, newest } = useMagazine();
 const settings = useSettingsStore();
+const route = useRoute();
+const language = computed(() => route.path.replace(/\/$/, '') === '/Magazine/en' ? 'en' : settings.language)
+const { loading, categories, articles, newest } = useMagazine(language);
+
 const fmt = useFormat();
 
 const activeCategory = ref<string>("");
@@ -43,10 +47,10 @@ const hasQuery = computed(
 );
 
 /* the SAME title the build-time SEO tags ship (`listHeadHtml`): «مجله — Telepatty» */
-useHead(() => ({
+usePublicHead(language, magazinePath, () => ({
   title: pageTitle(t("Magazine.title"), t("app.name")),
-  meta: [{ name: "description", content: t("Magazine.tagline") }],
-}));
+  description: t("Magazine.tagline"),
+}))
 </script>
 
 <template>
@@ -131,7 +135,7 @@ useHead(() => ({
             :key="a.slug"
             :article="a"
             :category="categoryOf(a.categoryId)"
-            :language="settings.language"
+            :language="language"
           />
         </div>
 
@@ -145,7 +149,7 @@ useHead(() => ({
           <NuxtLink
             v-for="a in newest"
             :key="a.slug"
-            :to="articlePath(a.slug, settings.language)"
+            :to="articlePath(a.slug, language)"
             class="tp-panel p-2 flex gap-2 items-center hover:border-(--tp-accent)/60 transition-colors"
           >
             <div
