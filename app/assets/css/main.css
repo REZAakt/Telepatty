@@ -131,6 +131,19 @@ body::before {
   color: var(--tp-accent);
 }
 
+/* Let content scroll behind the floating menu while keeping the last action reachable. */
+@media (max-width: 767px) {
+  .tp-nav-scroll {
+    scroll-padding-bottom: var(--tp-mobile-nav-offset);
+  }
+  .tp-nav-scroll::after {
+    content: "";
+    display: block;
+    flex-shrink: 0;
+    height: var(--tp-mobile-nav-offset);
+  }
+}
+
 /* reduced motion: both via user setting and OS preference */
 .tp-reduced-motion *,
 .tp-reduced-motion *::before,

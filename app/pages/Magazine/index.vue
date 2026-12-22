@@ -54,7 +54,7 @@ usePublicHead(language, magazinePath, () => ({
 </script>
 
 <template>
-  <div class="flex-1 overflow-y-auto overscroll-contain">
+  <div class="flex-1 overflow-y-auto tp-nav-scroll overscroll-contain">
     <div class="max-w-6xl w-full mx-auto p-3 flex flex-col gap-4">
       <!-- header -->
       <div class="flex items-center gap-2">

@@ -144,7 +144,7 @@ usePageTitle(() => t('friends.title'))
 </script>
 
 <template>
-  <div class="people flex-1 min-h-0 overflow-y-auto">
+  <div class="people flex-1 min-h-0 overflow-y-auto tp-nav-scroll">
     <div class="people-shell">
       <div class="switcher" role="group" :aria-label="t('friends.title')">
         <button v-for="item in tabs" :key="item.value" type="button"

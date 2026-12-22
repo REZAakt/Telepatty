@@ -25,6 +25,20 @@ const filters = ['all', 'unreadTab', 'pinnedTab'] as const
 const filter = ref<typeof filters[number]>('all')
 const unreadChats = computed(() => chats.visible.filter(row => row.unread > 0).length)
 
+const filterBar = ref<HTMLElement | null>(null)
+const highlight = ref<{ width: string; transform: string } | null>(null)
+function positionHighlight() {
+  const button = filterBar.value?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
+  highlight.value = button?.offsetWidth ? {
+    width: button.offsetWidth + 'px',
+    transform: `translateX(${button.offsetLeft}px)`,
+  } : null
+}
+// Font loading, unread counts and sidebar resizing can change individual tab widths.
+useResizeObserver(computed(() => Array.from(filterBar.value?.querySelectorAll('button') ?? [])), positionHighlight)
+watch([filter, unreadChats, fmt.dir], positionHighlight, { flush: 'post' })
+onMounted(positionHighlight)
+
 /** Attachment previews show a localized label instead of (usually empty) text. */
 const kindLabel = (kind?: 'image' | 'video' | 'file'): string =>
   kind === 'image' ? t('msg.photo') : kind === 'video' ? t('msg.video') : kind === 'file' ? t('msg.fileLabel') : ''
@@ -174,7 +188,8 @@ onBeforeUnmount(cancelPress)
           <UIcon name="i-lucide-search" />
           <input v-model="q" type="search" :aria-label="t('chats.search')" :placeholder="t('chats.search')" />
         </div>
-        <div class="filters" role="group" :aria-label="t('chats.title')">
+        <div ref="filterBar" class="filters" role="group" :aria-label="t('chats.title')">
+          <span v-if="highlight" class="filter-highlight" aria-hidden="true" :style="highlight" />
           <button v-for="item in filters" :key="item" type="button" :aria-pressed="filter === item" @click="filter = item">
             {{ t('chats.' + item) }}
             <b v-if="item === 'unreadTab' && unreadChats">{{ fmt.digits(unreadChats) }}</b>
@@ -270,9 +285,17 @@ onBeforeUnmount(cancelPress)
 .search-box {gap:8px;border-radius:22px;background:var(--subtle);padding:0 14px;height:41px;color:var(--ui-text-muted)}
 .search-box:focus-within {box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tp-accent) 55%,transparent)}
 .search-box input {flex:1;min-width:0;outline:none;color:var(--ui-text);font-size:1rem}
-.filters {border-radius:24px;background:var(--subtle);padding:3px;gap:2px;overflow-x:auto;scrollbar-width:none}
+.filters {position:relative;border-radius:24px;background:var(--subtle);padding:3px;gap:2px;overflow-x:auto;scrollbar-width:none}
 .filters button {gap:5px;flex:1;justify-content:center;font-weight:600;font-size:.86rem;padding:0 8px;min-height:33px;border-radius:20px;cursor:pointer;color:var(--ui-text-muted);white-space:nowrap}
-.filters button[aria-pressed=true] {color:var(--ui-text-highlighted);background:var(--tp-bg);box-shadow:0 1px 4px #0001}
+.filters button {position:relative}
+.filters button[aria-pressed=true] {color:var(--ui-text-highlighted)}
+.filter-highlight {
+  position:absolute;left:0;top:3px;bottom:3px;pointer-events:none;
+  border-radius:20px;background:var(--tp-bg);box-shadow:0 1px 4px #0001;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .filter-highlight {transition:transform 300ms var(--tp-spring),width 300ms var(--tp-spring)}
+}
 .filters b,.reviews b,.counter {border-radius:20px;font-size:.76rem;font-weight:700;padding:0 6px;min-width:20px;text-align:center;line-height:20px;background:var(--tp-accent);color:var(--tp-bg)}
 .reviews {color:var(--tp-accent);gap:9px;font-size:.9rem;padding:6px 8px}
 .empty {display:flex;flex:1;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:10px;padding:24px;max-width:330px;margin:auto}

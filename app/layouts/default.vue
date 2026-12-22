@@ -309,7 +309,6 @@ watch(activeTab, (next, previous) => {
 
     <MobileNav
       v-if="!inChat && !inAccountFlow"
-      :class="{ 'over-chats': inChatWorkspace }"
       :items="nav"
       :active="activeTab"
       :preview="preview"

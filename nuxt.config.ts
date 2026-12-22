@@ -476,7 +476,12 @@ export default defineNuxtConfig({
       /* sitemap.xml / robots.txt are FILES shipped in public/, not app routes.
        * `xml` + `txt` keep them in the precache manifest, so the service worker can
        * answer with the real bytes (offline too) instead of having nothing to serve. */
-      globPatterns: ["**/*.{js,css,html,xml,txt,png,svg,ico,woff,woff2}"],
+      // Routes render from the SPA shell offline. Fetching every prerendered HTML
+      // file on install adds a redirect per directory on GitHub Pages.
+      globPatterns: ["**/*.{js,css,xml,txt,png,svg,ico,woff,woff2}", "index.html", "200.html"],
+      // Keep the literal 200.html key used by navigateFallback. Nuxt's default
+      // transform strips the extension, leaving the offline handler unbound.
+      manifestTransforms: [],
       navigateFallback: `${baseURL}200.html`,
       /* …and they must ALSO bypass the SPA navigation fallback. `navigateFallback`
        * is bound to `/` (`createHandlerBoundToURL('/')`), so opening

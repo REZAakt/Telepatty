@@ -316,9 +316,9 @@ usePageTitle(sectionTitle)
 </script>
 
 <template>
-  <div class="preferences flex-1 overflow-y-auto overscroll-contain">
+  <div class="preferences flex-1 overflow-y-auto tp-nav-scroll overscroll-contain">
     <div class="max-w-2xl w-full mx-auto p-3 flex flex-col gap-4">
-      <div class="flex items-center gap-3 sticky top-0 z-10 bg-(--tp-bg) py-1 -my-1">
+      <div class="flex items-center gap-3 sticky top-0 z-10 settings-heading py-2 -my-2 -mx-3 px-3">
         <BackLink to="/settings" replace :label="t('nav.back')" />
         <h1 class="text-lg font-bold truncate">{{ t(`settings.sections.${section}`) }}</h1>
       </div>
@@ -665,6 +665,12 @@ usePageTitle(sectionTitle)
 </template>
 
 <style scoped>
+.settings-heading {
+  background: color-mix(in srgb, var(--tp-bg) 58%, transparent);
+  -webkit-backdrop-filter: blur(10px) saturate(135%);
+  backdrop-filter: blur(10px) saturate(135%);
+}
+
 .preferences {
   --edge: color-mix(in srgb,var(--tp-accent) 12%,var(--tp-border));
 }

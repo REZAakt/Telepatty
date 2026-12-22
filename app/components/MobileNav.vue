@@ -93,13 +93,11 @@ function suppressDragClick(event: MouseEvent) {
 </template>
 
 <style scoped>
-.tp-mobile-nav-shell.over-chats {
+.tp-mobile-nav-shell {
   position: absolute;
   inset: auto 0 0;
   z-index: 20;
   pointer-events: none;
-}
-.tp-mobile-nav-shell {
   padding: .35rem max(.625rem, env(safe-area-inset-right)) max(.5rem, env(safe-area-inset-bottom)) max(.625rem, env(safe-area-inset-left));
 }
 .tp-mobile-nav {

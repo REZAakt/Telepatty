@@ -80,8 +80,8 @@ usePageTitle(() => t('friends.addFriend'))
 
 
 <template>
-  <div class="flex-1 flex items-center justify-center p-6">
-    <div class="tp-panel p-6 max-w-md w-full flex flex-col gap-4">
+  <div class="flex-1 overflow-y-auto tp-nav-scroll flex flex-col p-6">
+    <div class="tp-panel m-auto p-6 max-w-md w-full flex flex-col gap-4">
       <template v-if="!data">
         <UIcon name="i-lucide-unlink" class="text-4xl text-error" />
         <p class="font-semibold">{{ t('friends.invalidInvite') }}</p>

@@ -72,6 +72,10 @@ describe("crawler files vs the PWA navigation fallback", () => {
 
     expect(cached("sitemap.xml")).toBe(true);
     expect(cached("robots.txt")).toBe(true);
+    expect(cached("200.html")).toBe(true);
+    expect(cached("Magazine/add-friends/index.html")).toBe(false);
+    expect(cached("settings/index.html")).toBe(false);
+    expect(arrayLiteral("manifestTransforms").trim()).toBe("");
     // no regression: the shell, the bundles, the fonts and the icons stay precached
     for (const file of [
       "index.html",

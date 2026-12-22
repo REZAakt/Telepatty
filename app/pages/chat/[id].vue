@@ -706,7 +706,7 @@ const peerStatusLabel = computed(() => {
   if (peerOnline.value) return t('chats.online')
   if (!ui.online) return t('chats.presenceNoNetwork')
   if (ui.transportStatus !== 'connected') return t('chats.presenceChecking')
-  if (checkingSince.value && presenceNow.value - checkingSince.value >= 9_000) return t('chats.presenceUnreachable')
+  if (checkingSince.value && presenceNow.value - checkingSince.value >= 9_000) return t('chats.offline')
   return t('chats.presenceChecking')
 })
 

@@ -192,7 +192,7 @@ watch([rz.loading, article, alternate], ([isLoading, current, other]) => {
 
     <div
       ref="reader"
-      class="relative min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      class="relative min-h-0 flex-1 overflow-y-auto tp-nav-scroll overscroll-contain"
       :class="{ '[mask-image:linear-gradient(transparent_4px,black_16px)]': progress > 0 }"
       @scroll.passive="onScroll"
     >

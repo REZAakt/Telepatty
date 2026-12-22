@@ -112,7 +112,6 @@
     "connecting": "connecting",
     "offline": "offline",
     "presenceChecking": "Checking availability…",
-    "presenceUnreachable": "No response yet",
     "presenceNoNetwork": "Your connection is offline",
     "all": "All",
     "unreadTab": "Unread",
