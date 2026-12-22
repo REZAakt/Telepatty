@@ -94,6 +94,13 @@ export const useChatsStore = defineStore('chats', {
         })
     },
 
+    archivedIds(): Set<string> {
+      // Include empty conversations that only have a friend row.
+      const ids = new Set(useContactsStore().friends.filter(f => f.archived).map(f => f.pk))
+      for (const row of this.rows) if (isArchived(row)) ids.add(row.id)
+      return ids
+    },
+
     /** Default view hides archived chats. */
     visible(state): ChatListRow[] {
       return this.list.filter((r) => !r.archived)

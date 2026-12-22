@@ -11,6 +11,8 @@ const toast = useToast()
 const identity = useIdentityStore()
 const router = useRouter()
 
+const chats = useChatsStore()
+const isArchived = computed(() => chats.archivedIds.has(props.chatId))
 const friend = computed(() => contacts.friend(props.chatId))
 const fp = ref<{ groups: string[] } | null>(null)
 const verifyOpen = ref(false)
@@ -48,7 +50,8 @@ const togglePin = () => void contacts.togglePin(props.chatId)
  * It now mirrors the real state and confirms the result with a toast.
  */
 const toggleArchive = async () => {
-  const archived = await contacts.toggleArchive(props.chatId)
+  const archived = !isArchived.value
+  await contacts.setArchived(props.chatId, archived)
   toast.add({ title: t(archived ? 'friends.archive' : 'friends.unarchive'), color: 'neutral' })
   emit('close')
 }
@@ -109,9 +112,9 @@ const unblock = async () => {
           {{ t(muted ? 'friends.unmute' : 'friends.mute') }}
         </button>
       </UDropdownMenu>
-      <button type="button" :aria-pressed="!!friend?.archived" @click="toggleArchive">
-        <UIcon :name="friend?.archived ? 'i-lucide-archive-restore' : 'i-lucide-archive'" />
-        {{ t(friend?.archived ? 'friends.unarchive' : 'friends.archive') }}
+      <button type="button" :aria-pressed="!!isArchived" @click="toggleArchive">
+        <UIcon :name="isArchived ? 'i-lucide-archive-restore' : 'i-lucide-archive'" />
+        {{ t(isArchived ? 'friends.unarchive' : 'friends.archive') }}
       </button>
     </div>
 

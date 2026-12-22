@@ -168,6 +168,13 @@ export default defineNuxtConfig({
     fallbackToApi: false,
     clientBundle: {
       icons: [
+        "lucide:inbox",
+        "lucide:mail-open",
+        "lucide:message-circle-more",
+        "lucide:scan-line",
+        "lucide:square-pen",
+        "lucide:video",
+        "lucide:volume-x",
         "lucide:alert-circle",
         "lucide:alert-octagon",
         "lucide:archive",

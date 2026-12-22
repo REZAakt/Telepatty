@@ -27,6 +27,11 @@ describe('public pages', () => {
     expect(html).toContain('rel="canonical" href="https://example.org/demo'+path+'"')
     expect(html).toContain('<h1>')
     if (!path.includes('Magazine')) {
+      const schema = JSON.parse(html.match(/<script data-public-schema[^>]*>(.*?)<\/script>/)![1]!)
+      expect(schema.mainEntity).toMatchObject({
+        '@type': 'WebApplication', name: 'Telepatty', alternateName: 'تلپاتی',
+        url: 'https://example.org/demo/',
+      })
       expect(html).toContain('/demo/onboarding/?lang='+lang)
       expect(html).toContain('/demo/Magazine/'+(lang==='fa'?'':'en/')+'add-friends/')
     }

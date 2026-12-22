@@ -87,14 +87,6 @@ export const useContactsStore = defineStore('contacts', {
       if (f && f.archived !== archived) await this.putFriend({ ...f, archived })
       if (await db.conversations.get(pk)) await setConversationFlags(db, pk, { archived })
     },
-    /** Archive ⇄ unarchive a chat; returns the new archived state. */
-    async toggleArchive(pk: string): Promise<boolean> {
-      const f = this.friend(pk)
-      if (!f) return false
-      const archived = !f.archived
-      await this.setArchived(pk, archived)
-      return archived
-    },
     async mute(pk: string, until: number): Promise<void> {
       const f = this.friend(pk)
       if (f) await this.putFriend({ ...f, mutedUntil: until })

@@ -133,21 +133,22 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section :aria-label="t('picker.title')" class="tp-panel flex min-h-0 flex-col overflow-hidden shadow-lg" :style="{ maxHeight: panelHeight }">
-    <div class="grid shrink-0 grid-cols-2 border-b border-(--tp-border)">
+  <section :aria-label="t('picker.title')" class="picker flex min-h-0 flex-col overflow-hidden" :style="{ maxHeight: panelHeight }">
+    <div class="picker-tabs">
       <button
         v-for="name in (['emoji', 'gif'] as const)"
         :key="name"
         type="button"
-        class="border-b-2 border-transparent py-2.5 text-sm font-medium text-muted hover:text-default"
-        :class="tab === name ? 'border-b-(--tp-accent) text-primary' : ''"
         :aria-pressed="tab === name"
         @click="tab = name"
-      >{{ t(`picker.${name}`) }}</button>
+      >
+        <UIcon :name="name === 'emoji' ? 'i-lucide-smile' : 'i-lucide-film'" />
+        {{ t(`picker.${name}`) }}
+      </button>
     </div>
     <div v-if="tab === 'emoji'" class="min-h-0 max-h-[20rem] overscroll-contain overflow-auto p-2.5">
       <section v-for="group in emojiGroups" :key="group.label" class="mb-2 last:mb-0">
-        <h3 class="px-1.5 pb-1 text-[11px] font-medium text-muted">{{ t(`picker.${group.label}`) }}</h3>
+        <h3 class="px-1.5 pb-1 text-sm font-semibold text-muted">{{ t(`picker.${group.label}`) }}</h3>
         <div class="grid grid-cols-[repeat(auto-fit,minmax(2.35rem,1fr))] gap-0.5">
           <button
             v-for="emoji in group.items.split(' ')"
@@ -160,30 +161,33 @@ onBeforeUnmount(() => {
         </div>
       </section>
     </div>
-    <div v-else class="flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain p-2.5">
-      <div class="flex items-center justify-between gap-2 text-xs shrink-0">
-        <span v-if="useGiphy" dir="ltr" class="font-bold">Powered by GIPHY</span>
-        <span v-else class="text-muted">{{ t('picker.source') }}</span>
-        <button v-if="key" type="button" class="text-primary underline" @click="useGiphy = !useGiphy; lastQuery = undefined; find()">{{ useGiphy ? 'Wikimedia' : 'GIPHY' }}</button>
-        <a v-else href="https://giphy.com/" target="_blank" rel="noopener noreferrer" class="text-primary underline">GIPHY ↗</a>
-      </div>
-      <form class="flex shrink-0 gap-1.5" @submit.prevent="find()">
-        <UInput v-model="query" class="min-w-0 flex-1" :ui="{ base: 'text-base' }" enterkeyhint="search" :aria-label="t('picker.search')" :placeholder="t('picker.search')" maxlength="80" />
-        <UButton type="submit" :label="t('picker.find')" :disabled="!query.trim()" color="primary" variant="soft" />
+    <div v-else class="gif-content">
+      <form class="flex gap-2" @submit.prevent="find()">
+        <UInput v-model="query" size="lg" class="min-w-0 flex-1" :ui="{ base: 'text-base rounded-xl' }"
+          enterkeyhint="search" :aria-label="t('picker.search')" :placeholder="t('picker.search')" maxlength="80" />
+        <UButton type="submit" icon="i-lucide-search" class="size-11 justify-center rounded-xl" :aria-label="t('picker.find')" :disabled="!query.trim()" />
       </form>
-      <div class="flex shrink-0 gap-1.5 overflow-x-auto">
-        <UButton v-if="useGiphy" type="button" size="xs" variant="soft" :label="t('picker.trending')" @click="query = ''; find()" />
-        <UButton v-for="prompt in prompts" :key="prompt.term" type="button" size="xs" color="neutral" variant="soft" :label="t(`picker.${prompt.label}`)" @click="find(prompt.term)" />
+      <div class="topics">
+        <button v-if="useGiphy" type="button" :aria-pressed="!query.trim()" @click="query = ''; find()">{{ t('picker.trending') }}</button>
+        <button v-for="prompt in prompts" :key="prompt.term" type="button"
+          :aria-pressed="query.trim() === prompt.term || (!useGiphy && !query.trim() && prompt.term === 'cat')"
+          @click="find(prompt.term)">{{ t(`picker.${prompt.label}`) }}</button>
       </div>
-      <p v-if="error" role="status" class="text-xs text-error">{{ error }}</p>
+      <div v-if="error" class="feedback" role="status">
+        <p>{{ error }}</p>
+        <UButton icon="i-lucide-refresh-cw" variant="soft" :label="t('common.retry')" @click="find()" />
+      </div>
       <ActivityLoader v-else-if="searching || selected" :label="t('picker.loading')" class="py-2" />
-      <p v-else-if="searched && !results.length" role="status" class="text-xs text-muted">{{ t('picker.empty') }}</p>
+      <div v-else-if="searched && !results.length" class="feedback" role="status">
+        <p>{{ t('picker.empty') }}</p>
+        <p>{{ t('picker.gifHint') }}</p>
+      </div>
       <div v-if="results.length" class="tp-gif-grid">
         <button
           v-for="gif in results"
           :key="gif.url"
           type="button"
-          class="relative min-h-0 min-w-0 overflow-hidden rounded-md border border-(--tp-border) bg-elevated hover:border-primary focus-visible:outline-2 focus-visible:outline-primary"
+          class="relative min-h-0 min-w-0 overflow-hidden rounded-xl border border-(--tp-border) bg-elevated hover:border-primary focus-visible:outline-2 focus-visible:outline-primary"
           :aria-label="gif.name"
           :disabled="!!selected"
           @click="select(gif)"
@@ -192,11 +196,40 @@ onBeforeUnmount(() => {
         </button>
         <UButton v-if="nextPage" :loading="searching" variant="soft" class="col-span-full justify-center" :label="t('picker.more')" @click="find(undefined, nextPage)" />
       </div>
+      <div class="source">
+        <span v-if="useGiphy" dir="ltr">Powered by GIPHY</span>
+        <span v-else>{{ t('picker.source') }}</span>
+        <button v-if="key" type="button" @click="useGiphy = !useGiphy; lastQuery = undefined; find()">
+          {{ useGiphy ? 'Wikimedia' : 'GIPHY' }} ⇄
+        </button>
+        <a v-else href="https://giphy.com/" target="_blank" rel="noopener noreferrer" dir="ltr">GIPHY ↗</a>
+      </div>
     </div>
   </section>
 </template>
 
 <style scoped>
+.picker {
+  --tint:color-mix(in srgb,var(--tp-accent) 12%,transparent);
+  --edge:color-mix(in srgb,var(--tp-accent) 24%,var(--tp-border));
+  background:radial-gradient(ellipse at top,var(--tint),transparent 58%),var(--tp-panel);
+  border:1px solid var(--edge);border-radius:24px;box-shadow:0 18px 48px #0004;
+}
+.picker-tabs {display:flex;gap:4px;margin:10px 10px 0;padding:4px;border-radius:16px;background:var(--tp-bg)}
+.picker-tabs button,.topics button,.source button {font-size:.9rem;cursor:pointer;font-weight:600}
+.picker-tabs button {display:flex;align-items:center;justify-content:center;gap:8px;flex:1;min-height:38px;border-radius:13px}
+.picker-tabs span {font-size:1.2rem}
+.picker button[aria-pressed=true] {background:var(--tint);color:var(--tp-accent);box-shadow:inset 0 0 0 1px var(--edge)}
+.gif-content {padding:12px;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:10px}
+.gif-content > :not(.tp-gif-grid) {flex:none}
+.topics,.source {display:flex;align-items:center;gap:7px}
+.topics {overflow-x:auto;scrollbar-width:none}
+.topics button {border-radius:18px;padding:6px 14px;background:var(--tp-bg);white-space:nowrap}
+.topics button:hover {color:var(--tp-accent)}
+.source {justify-content:space-between;color:var(--ui-text-muted);font-size:.8rem}
+.source :is(a,button) {color:var(--tp-accent);padding:4px}
+.feedback {display:grid;justify-items:center;text-align:center;gap:8px;padding:16px 8px;font-size:.9rem;color:var(--ui-text-muted)}
+
 @media (prefers-reduced-motion: no-preference) {
   html:not(.tp-reduced-motion) .tp-emoji {
     transition: transform 300ms var(--tp-spring);
@@ -211,8 +244,8 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr));
   grid-auto-rows: clamp(5rem, 24vw, 6.5rem);
-  gap: 4px;
-  min-height: 5rem;
+  gap: 6px;
+  min-height: 6rem;
   max-height: 16rem;
   overflow-y: auto;
   overscroll-behavior: contain;

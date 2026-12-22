@@ -69,7 +69,8 @@ export default defineNuxtPlugin(async () => {
     return entryRedirect(target, identity)
   }
   const redirect = visit(path)
-  if (redirect) await router.replace(redirect)
+  // Keep the invite fragment until useInviteHash can capture it after mounting.
+  if (redirect) await router.replace(route.hash?.startsWith('#/add?') ? { path: redirect, hash: route.hash } : redirect)
   router.beforeEach(to => visit(to.path))
 
   // This hint only prevents the public HTML flashing during IndexedDB startup.

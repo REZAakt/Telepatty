@@ -34,7 +34,26 @@ export function publicHtml(shell:string, route:string, opts:SeoOriginOptions, ar
       head += `<link rel="alternate" hreflang="${locale}" href="${opts.origin + root + link(locale)}">`
     if (isHome) head += `<link rel="stylesheet" href="${root}/landing.css">`
     body = page.html
-    schema = { '@type':isHome?'WebSite':'CollectionPage', name:isHome?'Telepatty':magazine, description:page.description }
+    schema = isHome ? {
+      '@type': 'WebSite',
+      name: 'Telepatty',
+      alternateName: 'تلپاتی',
+      description: page.description,
+      mainEntity: {
+        '@type': 'WebApplication',
+        '@id': opts.origin + opts.baseURL + '#messenger',
+        name: 'Telepatty',
+        alternateName: 'تلپاتی',
+        url: opts.origin + opts.baseURL,
+        applicationCategory: 'CommunicationApplication',
+        inLanguage: ['fa', 'en'],
+        description: page.description,
+        creator: {
+          '@type': 'Person', name: 'Reza Akbarpour', alternateName: 'رضا اکبرپور',
+          url: 'https://rezaakbarpour.ir/',
+        },
+      },
+    } : { '@type': 'CollectionPage', name: magazine, description: page.description }
   } else {
     const a = articles.find(a=>articlePath(a.slug,a.language)===path)
     if (!a) return hidden()

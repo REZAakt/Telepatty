@@ -21,6 +21,9 @@ const { t } = useI18n()
 const fmt = useFormat()
 const toast = useToast()
 const q = ref('')
+const filters = ['all', 'unreadTab', 'pinnedTab'] as const
+const filter = ref<typeof filters[number]>('all')
+const unreadChats = computed(() => chats.visible.filter(row => row.unread > 0).length)
 
 /** Attachment previews show a localized label instead of (usually empty) text. */
 const kindLabel = (kind?: 'image' | 'video' | 'file'): string =>
@@ -34,12 +37,15 @@ const kindLabel = (kind?: 'image' | 'video' | 'file'): string =>
 const rows = computed(() => {
   if (!chats.loaded) return []
   return chats.visible
-    .filter((r) => !q.value || contacts.displayName(r.id).toLowerCase().includes(q.value.toLowerCase()))
+    .filter(r => filter.value === 'all' || (filter.value === 'unreadTab' ? r.unread > 0 : r.pinned))
+    .filter(r => r.name.toLowerCase().includes(q.value.trim().toLowerCase()))
     .map((r) => {
       const friend = contacts.friend(r.id)
       return {
         id: r.id,
-        name: contacts.displayName(r.id),
+        name: r.name,
+        pinned: r.pinned,
+        kind: r.lastKind,
         friend,
         preview: r.lastKind ? kindLabel(r.lastKind) : r.preview,
         time: r.activityAt ? fmt.time(r.activityAt) : '',
@@ -103,6 +109,12 @@ const onClickCapture = (e: MouseEvent): void => {
   menu.value = null
 }
 
+function toggleMenuMute(id: string) {
+  const now = Date.now()
+  const muted = (contacts.friend(id)?.mutedUntil ?? 0) > now
+  return contacts.mute(id, muted ? 0 : now + 8 * 3_600_000)
+}
+
 const onPinAction = async (pin: boolean): Promise<void> => {
   const target = menu.value
   if (!target) return
@@ -140,128 +152,152 @@ const { list: virtualRows, containerProps, wrapperProps } = useVirtualList(rows,
   overscan: 8,
 })
 
+const virtual = computed(() => rows.value.length > 50)
+const displayed = computed(() => virtual.value ? virtualRows.value.map(item => item.data) : rows.value)
+watch([filter, q], () => {
+  if (containerProps.ref.value) containerProps.ref.value.scrollTop = 0
+})
 onBeforeUnmount(cancelPress)
 </script>
 
 <template>
-  <div class="relative flex flex-col min-h-0 flex-1">
-  <div class="flex-1 min-h-0 overflow-y-auto p-3 flex flex-col gap-2" @click.capture="onClickCapture">
-    <div ref="search">
-      <UInput v-model="q" :placeholder="t('chats.search')" icon="i-lucide-search" class="w-full" />
-    </div>
-
-    <UAlert
-      v-if="contacts.incomingRequests.length"
-      color="primary"
-      variant="soft"
-      icon="i-lucide-user-plus"
-      :title="t('friends.requests')"
-      :description="t('friends.requestsCount', { n: contacts.incomingRequests.length })"
-    >
-      <template #actions>
-        <UButton :to="'/friends?tab=requests'" :label="t('friends.review')" size="sm" variant="soft" />
-      </template>
-
-    </UAlert>
-
-    <ActivityLoader v-if="!chats.loaded" class="flex-1" />
-    <div v-else-if="!rows.length" class="flex-1 flex flex-col items-center justify-center gap-2 text-center opacity-70 py-16">
-      <UIcon name="i-lucide-message-square-off" class="text-4xl" />
-      <p class="font-semibold">{{ t('chats.empty') }}</p>
-      <p class="text-sm text-dimmed max-w-xs">{{ t('chats.emptyHint') }}</p>
-      <UButton to="/friends" color="primary" :label="t('friends.addFriend')" size="sm" class="mt-2" />
-    </div>
-
-    <div v-if="rows.length > 50" v-bind="containerProps" class="flex-1 min-h-0 overflow-y-auto" @click.capture="onClickCapture">
-      <div v-bind="wrapperProps" class="flex flex-col gap-2">
-        <NuxtLink
-          v-for="{ data: r } in virtualRows"
-          :key="r.id"
-          :to="`/chat/${r.id}`"
-          :class="{ 'tp-chat-selected': selectedChat === r.id }"
-          :aria-current="selectedChat === r.id ? 'page' : undefined"
-          class="tp-panel p-3 flex items-center gap-3 hover:border-(--tp-accent)/50 transition-colors min-h-[68px]"
-          @contextmenu="onContextMenu($event, r.id, !!r.friend?.pinned)"
-          @pointerdown="onPressStart($event, r.id, !!r.friend?.pinned)"
-          @pointermove="onPressMove"
-          @pointerup="onPressEnd"
-          @pointercancel="onPressEnd"
-        >
-          <Avatar :pk="r.id" :name="r.name" :size="44" />
-          <div class="flex-1 min-w-0">
-            <div class="flex items-center gap-1">
-              <span class="font-semibold truncate">{{ r.name }}</span>
-              <UIcon v-if="r.friend?.pinned" name="i-lucide-pin" class="size-3.5 opacity-60" />
-              <UIcon v-if="r.muted" name="i-lucide-bell-off" class="size-3.5 opacity-60" />
-              <UIcon v-if="r.verified" name="i-lucide-badge-check" class="size-3.5 text-(--tp-accent)" />
-              <span v-if="r.time" class="ms-auto tp-mono text-xs text-dimmed shrink-0">{{ r.time }}</span>
-            </div>
-            <div class="flex items-center gap-1 text-sm">
-              <span v-if="r.typing" class="text-(--tp-accent) tp-mono">{{ t('chats.typing') }}</span>
-              <span v-else-if="r.blocked" class="tp-mono text-error text-xs">{{ t('chats.blocked') }}</span>
-              <span v-else class="truncate text-dimmed">{{ r.preview }}</span>
-              <UBadge v-if="r.unread" color="primary" size="xs" class="ms-auto shrink-0"><bdi dir="ltr">{{ r.unread > 99 ? '99+' : r.unread }}</bdi></UBadge>
-            </div>
-          </div>
-          <StatusTicks v-if="r.lastStatus" :msg="{ state: r.lastStatus, direction: r.lastDirection ?? 'out' }" class="ms-1" />
+  <div class="relative isolate flex flex-col min-h-0 flex-1">
+    <div class="threads" @click.capture="onClickCapture">
+      <div class="tools">
+        <div class="heading">
+          <h1>{{ t('chats.title') }}</h1>
+          <UButton v-if="chats.archivedIds.size" to="/settings/archived" variant="ghost" color="neutral" icon="i-lucide-archive"
+            :aria-label="t('settings.sections.archived')" :title="t('settings.sections.archived')" />
+          <UButton to="/friends" icon="i-lucide-square-pen" :aria-label="t('chats.newChat')" :title="t('chats.newChat')" />
+        </div>
+        <div ref="search" class="search-box">
+          <UIcon name="i-lucide-search" />
+          <input v-model="q" type="search" :aria-label="t('chats.search')" :placeholder="t('chats.search')" />
+        </div>
+        <div class="filters" role="group" :aria-label="t('chats.title')">
+          <button v-for="item in filters" :key="item" type="button" :aria-pressed="filter === item" @click="filter = item">
+            {{ t('chats.' + item) }}
+            <b v-if="item === 'unreadTab' && unreadChats">{{ fmt.digits(unreadChats) }}</b>
+          </button>
+        </div>
+        <NuxtLink v-if="contacts.incomingRequests.length" class="reviews" to="/friends?tab=requests">
+          <UIcon name="i-lucide-user-plus" />{{ t('friends.requests') }}
+          <b>{{ fmt.digits(contacts.incomingRequests.length) }}</b>
+          <UIcon name="i-lucide-chevron-right" class="ms-auto rtl:rotate-180" />
         </NuxtLink>
       </div>
-    </div>
-
-    <template v-else>
-      <NuxtLink
-        v-for="r in rows"
-        :key="r.id"
-        :to="`/chat/${r.id}`"
-        :class="{ 'tp-chat-selected': selectedChat === r.id }"
-        :aria-current="selectedChat === r.id ? 'page' : undefined"
-        class="tp-panel p-3 flex items-center gap-3 hover:border-(--tp-accent)/50 transition-colors"
-        @contextmenu="onContextMenu($event, r.id, !!r.friend?.pinned)"
-        @pointerdown="onPressStart($event, r.id, !!r.friend?.pinned)"
-        @pointermove="onPressMove"
-        @pointerup="onPressEnd"
-        @pointercancel="onPressEnd"
-      >
-        <Avatar :pk="r.id" :name="r.name" :size="44" />
-        <div class="flex-1 min-w-0">
-          <div class="flex items-center gap-1">
-            <span class="font-semibold truncate">{{ r.name }}</span>
-            <UIcon v-if="r.friend?.pinned" name="i-lucide-pin" class="size-3.5 opacity-60" />
-            <UIcon v-if="r.muted" name="i-lucide-bell-off" class="size-3.5 opacity-60" />
-            <UIcon v-if="r.verified" name="i-lucide-badge-check" class="size-3.5 text-(--tp-accent)" />
-            <span v-if="r.time" class="ms-auto tp-mono text-xs text-dimmed shrink-0">{{ r.time }}</span>
-          </div>
-          <div class="flex items-center gap-1 text-sm">
-            <span v-if="r.typing" class="text-(--tp-accent) tp-mono">{{ t('chats.typing') }}</span>
-            <span v-else-if="r.blocked" class="tp-mono text-error text-xs">{{ t('chats.blocked') }}</span>
-            <span v-else class="truncate text-dimmed">{{ r.preview }}</span>
-            <UBadge v-if="r.unread" color="primary" size="xs" class="ms-auto shrink-0"><bdi dir="ltr">{{ r.unread > 99 ? '99+' : r.unread }}</bdi></UBadge>
-          </div>
+      <ActivityLoader v-if="!chats.loaded" class="flex-1" />
+      <div v-else-if="!rows.length" class="empty">
+        <UIcon name="i-lucide-messages-square" class="size-9 text-(--tp-accent)" />
+        <template v-if="filter === 'all' && !q.trim()">
+          <p class="font-semibold">{{ t('chats.empty') }}</p>
+          <p class="text-sm text-muted">{{ t('chats.emptyHint') }}</p>
+          <UButton to="/friends?add=1" icon="i-lucide-user-plus" :label="t('friends.addFriend')" class="mt-2" />
+        </template>
+        <p v-else class="text-sm text-muted">{{ t('chats.noMatches') }}</p>
+      </div>
+      <div v-show="rows.length" v-bind="containerProps" class="thread-scroll flex-1 min-h-0 overflow-y-auto">
+        <div v-bind="virtual ? wrapperProps : {}">
+          <NuxtLink
+            v-for="r in displayed" :key="r.id" :to="`/chat/${r.id}`"
+            class="thread" :class="{ pinned: r.pinned }"
+            :aria-current="selectedChat === r.id ? 'page' : undefined"
+            @contextmenu="onContextMenu($event, r.id, !!r.friend?.pinned)"
+            @pointerdown="onPressStart($event, r.id, !!r.friend?.pinned)"
+            @pointermove="onPressMove" @pointerup="onPressEnd" @pointercancel="onPressEnd"
+          >
+            <Avatar :pk="r.id" :name="r.name" :size="54" />
+            <div class="summary">
+              <div class="topline">
+                <bdi class="truncate font-bold">{{ r.name }}</bdi>
+                <UIcon v-if="r.verified" name="i-lucide-badge-check" class="text-(--tp-accent)" />
+                <UIcon v-if="r.muted" name="i-lucide-volume-x" class="text-muted" />
+                <div class="time">
+                  <StatusTicks v-if="r.lastStatus && r.lastDirection === 'out'" :msg="{ state: r.lastStatus, direction: 'out' }" />
+                  <bdi>{{ r.time }}</bdi>
+                </div>
+              </div>
+              <div class="preview">
+                <span v-if="r.typing" class="text-(--tp-accent)">{{ t('chats.typing') }}</span>
+                <span v-else-if="r.blocked" class="text-error">{{ t('chats.blocked') }}</span>
+                <template v-else>
+                  <UIcon v-if="r.kind" :name="r.kind === 'image' ? 'i-lucide-image' : r.kind === 'video' ? 'i-lucide-video' : 'i-lucide-file'" />
+                  <bdi class="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{{ r.preview }}</bdi>
+                </template>
+                <b v-if="r.unread" class="counter" :class="{ muted: r.muted }" dir="ltr">{{ fmt.digits(Math.min(r.unread,99)) }}{{ r.unread > 99 ? '+' : '' }}</b>
+                <UIcon v-else-if="r.pinned" name="i-lucide-pin" class="ms-auto -rotate-12" />
+              </div>
+            </div>
+          </NuxtLink>
         </div>
-        <StatusTicks v-if="r.lastStatus" :msg="{ state: r.lastStatus, direction: r.lastDirection ?? 'out' }" class="ms-1" />
-      </NuxtLink>
-    </template>
-
-    <!-- Pin/Unpin + Delete chat context menu (secondary click on desktop, long-press on mobile) -->
-    <ChatContextMenu
-      v-if="menu"
-      :x="menu.x"
-      :y="menu.y"
-      :pinned="menu.pinned"
-      :chat-name="contacts.displayName(menu.chatId)"
-      @pin="onPinAction(true)"
-      @unpin="onPinAction(false)"
-      @delete="onDeleteChat"
-      @close="menu = null"
-    />
-  </div>
+      </div>
+      <!-- Pin/Unpin + Delete chat context menu (secondary click on desktop, long-press on mobile) -->
+      <ChatContextMenu
+        v-if="menu"
+        :key="menu.chatId + ':' + menu.x + ':' + menu.y"
+        :has-friend="!!contacts.friend(menu.chatId)"
+        :muted="(contacts.friend(menu.chatId)?.mutedUntil ?? 0) > Date.now()"
+        @archive="contacts.setArchived(menu.chatId, true)"
+        @mute="toggleMenuMute(menu.chatId)"
+        :x="menu.x"
+        :y="menu.y"
+        :pinned="menu.pinned"
+        :chat-name="contacts.displayName(menu.chatId)"
+        @pin="onPinAction(true)"
+        @unpin="onPinAction(false)"
+        @delete="onDeleteChat"
+        @close="menu = null"
+      />
+    </div>
     <CanvasEffect v-if="effectEnabled('droplets') && (wide ? inSidebar : !inSidebar)" name="droplets" />
   </div>
 </template>
 
 <style scoped>
-.tp-chat-selected {
-  background: color-mix(in srgb, var(--tp-accent) 9%, var(--tp-panel));
-  border-color: color-mix(in srgb, var(--tp-accent) 42%, var(--tp-border));
+.threads {
+  --active: color-mix(in srgb,var(--tp-accent) 12%,var(--tp-panel));
+  --subtle: color-mix(in srgb,var(--ui-text) 6%,var(--tp-panel));
+  container-type:inline-size;
+  position:relative;z-index:1;
+  display:flex;flex-direction:column;flex:1;min-height:0;
+  background:color-mix(in srgb,var(--tp-bg) 74%,transparent)
+}
+.tools {padding:12px 12px 7px;display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.heading,.thread,.time,.topline,.preview,.filters,.search-box,.reviews,.filters button {display:flex;align-items:center}
+.heading {gap:6px}
+.heading h1 {flex:1;font-size:1.4rem;font-weight:800;letter-spacing:-.03em}
+.heading :deep(a) {border-radius:50%;width:38px;height:38px;justify-content:center}
+.search-box {gap:8px;border-radius:22px;background:var(--subtle);padding:0 14px;height:41px;color:var(--ui-text-muted)}
+.search-box:focus-within {box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tp-accent) 55%,transparent)}
+.search-box input {flex:1;min-width:0;outline:none;color:var(--ui-text);font-size:1rem}
+.filters {border-radius:24px;background:var(--subtle);padding:3px;gap:2px;overflow-x:auto;scrollbar-width:none}
+.filters button {gap:5px;flex:1;justify-content:center;font-weight:600;font-size:.86rem;padding:0 8px;min-height:33px;border-radius:20px;cursor:pointer;color:var(--ui-text-muted);white-space:nowrap}
+.filters button[aria-pressed=true] {color:var(--ui-text-highlighted);background:var(--tp-bg);box-shadow:0 1px 4px #0001}
+.filters b,.reviews b,.counter {border-radius:20px;font-size:.76rem;font-weight:700;padding:0 6px;min-width:20px;text-align:center;line-height:20px;background:var(--tp-accent);color:var(--tp-bg)}
+.reviews {color:var(--tp-accent);gap:9px;font-size:.9rem;padding:6px 8px}
+.empty {display:flex;flex:1;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:10px;padding:24px;max-width:330px;margin:auto}
+.thread {height:76px;padding:0 12px;gap:12px;transition:background .15s}
+.thread :deep([role=img]) {border-radius:50%;box-shadow:inset 0 0 0 1px var(--tp-border)}
+.pinned {background:color-mix(in srgb,var(--tp-accent) 4%,var(--tp-panel))}
+.thread:hover {background:var(--subtle)}
+.thread[aria-current=page] {background:var(--active);box-shadow:inset 3px 0 var(--tp-accent)}
+.summary {flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:center;gap:3px;border-bottom:1px solid var(--tp-border)}
+.topline,.preview {gap:5px;min-width:0}
+.topline {color:var(--ui-text-highlighted);line-height:1.3}
+.topline>span,.preview>span {flex:none}
+.time,.preview {color:var(--ui-text-muted)}
+.time {margin-inline-start:auto;gap:4px;white-space:nowrap;font-size:.78rem;font-variant-numeric:tabular-nums}
+.preview {font-size:.92rem;line-height:1.3}
+.counter {margin-inline-start:auto;flex:none;line-height:22px;min-width:22px}
+.counter.muted {color:var(--ui-text);background:var(--tp-border)}
+@media (width < 48rem) {
+  .thread-scroll {scroll-padding-bottom:var(--tp-mobile-nav-offset)}
+  .thread-scroll::after {content:"";display:block;height:var(--tp-mobile-nav-offset)}
+  .empty {padding-bottom:var(--tp-mobile-nav-offset)}
+}
+@container(max-width:310px) {
+  .filters button {font-size:.79rem;padding-inline:4px}
+  .thread {padding-inline:9px;gap:9px}
+  .thread :deep([role=img]) {height:46px!important;width:46px!important}
 }
 </style>

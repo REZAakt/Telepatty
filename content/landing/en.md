@@ -30,6 +30,9 @@ See how direct transfers work and when you both need to be online.
 
 ## Frequently asked questions
 
+### What is Telepatty and who built it?
+Telepatty (تلپاتی) is a web app for private, one-to-one messaging built by Reza Akbarpour. Its official website is telepatty.ir. You create an identity key on your device without a phone number or email address, then connect with a friend using an invite link, friend code or QR code.
+
 ### What if I change phones?
 Back up your identity key before switching phones or clearing browser data. You'll need it to restore the same identity on your new device.
 

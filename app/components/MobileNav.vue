@@ -93,6 +93,12 @@ function suppressDragClick(event: MouseEvent) {
 </template>
 
 <style scoped>
+.tp-mobile-nav-shell.over-chats {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 20;
+  pointer-events: none;
+}
 .tp-mobile-nav-shell {
   padding: .35rem max(.625rem, env(safe-area-inset-right)) max(.5rem, env(safe-area-inset-bottom)) max(.625rem, env(safe-area-inset-left));
 }
@@ -100,7 +106,10 @@ function suppressDragClick(event: MouseEvent) {
   padding: .25rem;
   border: 1px solid color-mix(in srgb, var(--tp-accent) 9%, transparent);
   border-radius: 2rem;
-  background: linear-gradient(165deg, color-mix(in srgb, var(--tp-accent) 5%, var(--tp-panel)), var(--tp-panel) 65%);
+  pointer-events: auto;
+  background: color-mix(in srgb, var(--tp-panel) 58%, transparent);
+  -webkit-backdrop-filter: blur(5px) saturate(140%);
+  backdrop-filter: blur(5px) saturate(140%);
   box-shadow: inset 0 1px 1px rgb(255 255 255 / 9%), 0 .4rem 1.2rem -.6rem rgb(0 0 0 / 14%);
 }
 .track {

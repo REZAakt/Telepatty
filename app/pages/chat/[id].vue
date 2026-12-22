@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onKeyStroke } from '@vueuse/core'
 import { markRaw, shallowRef } from 'vue'
 import type { ChatMessageRow } from '~~/core/db'
 import { getDb } from '~~/core/db'
@@ -8,7 +9,7 @@ import { measureAsync } from '~~/core/perf'
 import { compareMessages } from '~~/core/receive'
 import { DISAPPEARING_OPTIONS } from '~~/core/theme'
 import { makeExcerpt, cycleReplyTarget, canStartReplyCycle, type MessageKind } from '~~/core/reply'
-import { MAX_FILE_BYTES } from '~~/core/files'
+import { formatBytes, MAX_FILE_BYTES } from '~~/core/files'
 import { zipFiles } from '~~/core/zip'
 import { cancelRecording, stopRecording } from '~~/core/voice-recorder'
 import { DESKTOP_POINTER_QUERY } from '~~/core/focus'
@@ -87,6 +88,18 @@ function alignOpeningPosition() {
 }
 
 useResizeObserver([listEl, messageStack], alignOpeningPosition)
+
+// The scrollport extends under the floating composer. Keep a full message
+// visible at the end even when the reply strip or a multiline draft grows.
+const composeDock = ref<HTMLElement | null>(null)
+useResizeObserver(composeDock, () => {
+  const list = listEl.value
+  if (!list || !composeDock.value) return
+  const pinned = list.scrollHeight - list.clientHeight - list.scrollTop < 3
+  list.style.setProperty('--dock-height', composeDock.value.offsetHeight + 'px')
+  if (pinned) list.scrollTop = list.scrollHeight
+  alignOpeningPosition()
+})
 const vMessageMotion = useMessageMotion(listEl)
 const nearBottom = (): boolean => {
   const el = listEl.value
@@ -334,6 +347,11 @@ const canQueueAttachment = (): boolean => {
 const fileInput = ref<HTMLInputElement | null>(null)
 const staged = ref<{ file: File; preview?: string }[]>([])
 const stageCaption = ref('')
+const original = ref(false)
+const canResize = computed(() => {
+  const mime = staged.value[0]?.file.type
+  return staged.value.length === 1 && mime?.startsWith('image/') && mime !== 'image/gif'
+})
 const stageOpen = ref(false)
 const sendingFiles = ref(false)
 /** live transfer state per message id (drives the bubbles) */
@@ -349,6 +367,7 @@ function clearStaged() {
   for (const { preview } of staged.value) if (preview) URL.revokeObjectURL(preview)
   staged.value = []
   stageCaption.value = ''
+  original.value = false
 }
 
 watch(stageOpen, (open) => { if (!open) clearStaged() })
@@ -595,9 +614,43 @@ const retry = async (m: ChatMessageRow) => {
   if (m.kind && m.kind !== 'text') delete transfers.value[m.id]
 }
 
-const copy = async (m: ChatMessageRow) => {
-  await navigator.clipboard?.writeText(m.body).catch(() => {})
-  toast.add({ title: t('common.copied'), color: 'neutral' })
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    toast.add({ title: t('common.copied'), color: 'neutral' })
+    return true
+  } catch {
+    toast.add({ title: t('msg.copyFailed'), color: 'warning' })
+    return false
+  }
+}
+
+const selection = reactive(new Set<string>())
+const selected = computed(() => messages.value.filter(m => selection.has(m.id)))
+watch(messages, rows => {
+  if (!selection.size) return
+  const ids = new Set(rows.map(m => m.id))
+  for (const id of selection) if (!ids.has(id)) selection.delete(id)
+})
+function toggleSelected(id: string) {
+  if (!selection.delete(id)) selection.add(id)
+}
+function selectClick(event: MouseEvent, id: string) {
+  if (!selection.size) return
+  event.preventDefault()
+  event.stopPropagation()
+  toggleSelected(id)
+}
+onKeyStroke('Escape', () => selection.clear())
+async function copySelected() {
+  const text = selected.value.map(m => m.body).filter(Boolean).join('\n')
+  if (text && await copyText(text)) selection.clear()
+}
+async function deleteSelected() {
+  const rows = selected.value
+  if (!confirm(t('msg.confirmSelected', { n: rows.length }))) return
+  for (const row of rows) await chats.removeMessage(row.chatId, row.id)
+  selection.clear()
 }
 
 const onExpiry = async (seconds: number) => {
@@ -802,7 +855,14 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
       <UButton icon="i-lucide-more-vertical" variant="ghost" size="sm" aria-label="menu" @click="contactOpen = true" />
     </div>
 
-    <div v-if="friend?.archived" class="text-center px-3 pt-2 shrink-0">
+    <div v-if="selection.size" class="flex shrink-0 items-center gap-2 px-3 py-2 bg-(--tp-panel)">
+      <UButton icon="i-lucide-x" variant="ghost" :aria-label="t('common.cancel')" @click="selection.clear()" />
+      <span class="flex-1 text-sm">{{ t('msg.selected', { n: selection.size }) }}</span>
+      <UButton v-if="selected.length === 1" icon="i-lucide-reply" variant="soft" :aria-label="t('msg.reply')" @click="replyTo = selected[0] ?? null; selection.clear()" />
+      <UButton icon="i-lucide-copy" variant="soft" :disabled="!selected.some(m => m.body)" :aria-label="t('msg.copyText')" @click="copySelected" />
+      <UButton icon="i-lucide-trash-2" variant="soft" color="error" :aria-label="t('msg.deleteForMe')" @click="deleteSelected" />
+    </div>
+    <div v-if="chats.archivedIds.has(chatId)" class="text-center px-3 pt-2 shrink-0">
       <UButton size="sm" variant="soft" icon="i-lucide-archive-restore"
         :label="t('friends.unarchive')" @click="contacts.setArchived(chatId, false)" />
     </div>
@@ -810,7 +870,7 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
     <div class="relative flex flex-1 min-h-0 flex-col">
     <div
       ref="listEl"
-      class="flex-1 overflow-y-auto min-h-0 px-3 py-2 flex flex-col"
+      class="message-scroll flex-1 overflow-y-auto min-h-0 px-3 py-2 flex flex-col"
       :aria-busy="loadingInitial || loadingOlder"
       @scroll="onListScroll"
       @wheel.passive="releasePosition"
@@ -832,14 +892,15 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
           <div v-if="m.id === firstUnreadId" data-unread-start class="text-center my-2">
             <span class="tp-mono text-[10px] text-(--tp-accent) tp-panel px-2 py-1">{{ t('msg.unreadDivider') }}</span>
           </div>
-          <div v-message-motion :id="`msg-${m.id}`" class="py-0.5 rounded-lg transition-colors duration-700" :class="m.id === highlightId ? 'bg-(--tp-accent)/15' : ''">
+          <div v-message-motion :id="`msg-${m.id}`" class="py-0.5 rounded-lg transition-colors duration-700" @click.capture="selectClick($event, m.id)" :class="selection.has(m.id) ? 'bg-(--tp-accent)/25 ring-1 ring-inset ring-(--tp-accent)' : m.id === highlightId ? 'bg-(--tp-accent)/15' : ''">
             <MessageBubble
               :msg="m"
               :name="contacts.displayName(chatId)"
               :reply="replyPreview(m.replyTo)"
               :transfer="transferOf(m)"
-              @reply="replyTo = m"
-              @copy="copy(m)"
+              @select="toggleSelected(m.id)"
+              @reply="selection.clear(); replyTo = m"
+              @copy="copyText(m.body)"
               @delete="chats.removeMessage(chatId, m.id)"
               @retry="retry(m)"
               @jump="jumpToReply(m.replyTo)"
@@ -855,7 +916,7 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
     </div>
     </div>
 
-    <div class="relative shrink-0">
+    <div ref="composeDock" class="compose-dock relative shrink-0">
       <UButton
         v-if="newMessageCount"
         class="absolute -top-11 end-3 shadow"
@@ -944,35 +1005,34 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
     </div>
 
     <!-- staged files preview + caption -->
-    <UModal v-model:open="stageOpen" :title="t('files.previewTitle')">
+    <UModal v-model:open="stageOpen" :title="t('files.previewTitle')" :dismissible="!sendingFiles"
+      :ui="{ content: 'max-w-md rounded-[16px]!', header: 'min-h-14', body: 'sm:p-5', footer: 'sm:p-4' }">
       <template #body>
-        <div class="flex flex-col gap-2">
-          <div v-for="s in staged" :key="s.file.name + s.file.size" class="tp-panel p-2 flex items-center gap-3">
-            <img v-if="s.preview" :src="s.preview" :alt="s.file.name" class="size-14 rounded object-cover">
-            <UIcon v-else :name="s.file.type.startsWith('video/') ? 'i-lucide-film' : 'i-lucide-file'" class="text-2xl" />
-            <div class="min-w-0 flex-1">
-              <p class="text-sm truncate">{{ s.file.name }}</p>
-              <p class="tp-mono text-[10px] text-dimmed">{{ fmt.digits(`${(s.file.size / (1024 * 1024)).toFixed(2)} MB`) }}</p>
+        <div class="stage">
+          <div v-for="s in staged" :key="s.file.name + s.file.size" class="stage-item">
+            <img v-if="s.preview" :src="s.preview" :alt="s.file.name">
+            <div class="flex items-center gap-3 min-w-0">
+              <span class="file-symbol"><UIcon :name="s.preview ? 'i-lucide-image' : s.file.type.startsWith('video/') ? 'i-lucide-film' : 'i-lucide-file'" /></span>
+              <div class="min-w-0 flex-1">
+                <bdi class="block font-semibold truncate">{{ s.file.name }}</bdi>
+                <div class="text-xs text-muted mt-1"><bdi dir="ltr">{{ fmt.digits(formatBytes(s.file.size)) }}</bdi> · {{ t('files.maxHint') }}</div>
+              </div>
+              <UButton icon="i-lucide-x" color="neutral" variant="soft" :disabled="sendingFiles" :aria-label="t('common.delete')" @click="removeStaged(s)" />
             </div>
-            <UButton icon="i-lucide-x" size="xs" variant="ghost" :aria-label="t('common.delete')" @click="removeStaged(s)" />
           </div>
-          <p class="text-[10px] text-dimmed tp-mono">{{ t('files.maxHint') }}</p>
-          <p v-if="!directConnected" class="text-xs text-muted">{{ t('files.waitingDirect') }}</p>
-          <UTextarea v-model="stageCaption" :placeholder="t('msg.placeholder')" autoresize :rows="1" :maxrows="4" />
-          <p v-if="staged.some((s) => s.file.type.startsWith('image/') && s.file.type !== 'image/gif')" class="text-[10px] text-dimmed">{{ t('files.reencodeNote') }}</p>
+          <UTextarea v-if="staged.length === 1" v-model="stageCaption" size="lg" class="w-full" :ui="{ base: 'rounded-[10px]! text-base' }"
+            :placeholder="t('files.caption')" :aria-label="t('files.caption')" autoresize :rows="2" :maxrows="4" />
+          <template v-if="canResize">
+            <USwitch v-model="original" :disabled="sendingFiles" :label="t('files.sendOriginal')"
+              :description="t(original ? 'files.originalNote' : 'files.reencodeNote')" />
+          </template>
+          <p v-if="!directConnected" class="transfer-note"><UIcon name="i-lucide-clock" class="shrink-0 size-5" />{{ t('files.transferHint') }}</p>
         </div>
       </template>
       <template #footer>
-        <div class="flex gap-2 w-full">
-          <UButton :label="t('common.send')" color="primary" class="flex-1" :loading="sendingFiles" @click="sendStaged(false)" />
-          <UButton
-            v-if="staged.length === 1 && staged[0]?.file.type.startsWith('image/') && staged[0]?.file.type !== 'image/gif'"
-            :label="t('files.sendOriginal')"
-            variant="soft"
-            :title="t('files.originalNote')"
-            @click="sendStaged(true)"
-          />
-          <UButton :label="t('common.cancel')" variant="ghost" @click="stageOpen = false" />
+        <div class="stage-actions">
+          <UButton size="lg" block icon="i-lucide-send" :label="t('common.send')" :loading="sendingFiles" @click="sendStaged(!!canResize && original)" />
+          <UButton size="lg" block :label="t('common.cancel')" color="neutral" variant="soft" :disabled="sendingFiles" @click="stageOpen = false" />
         </div>
       </template>
     </UModal>
@@ -1012,6 +1072,19 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
 </template>
 
 <style scoped>
+.stage {display:grid;gap:1rem;grid-template-columns:minmax(0,1fr)}
+.stage-item {
+  padding:14px;border-radius:12px;
+  border:1px solid color-mix(in srgb,var(--tp-accent) 22%,var(--tp-border));
+  background:radial-gradient(ellipse at top,color-mix(in srgb,var(--tp-accent) 14%,transparent),transparent 90%),var(--tp-panel);
+}
+.stage-item img {width:100%;max-height:28dvh;object-fit:contain;border-radius:8px;margin-bottom:12px}
+.file-symbol {display:grid;place-items:center;width:42px;height:42px;border-radius:9px;font-size:22px;color:var(--tp-accent);background:color-mix(in srgb,var(--tp-accent) 13%,transparent)}
+.transfer-note {display:flex;gap:10px;align-items:center;font-size:.87rem;line-height:1.65;color:var(--ui-text-muted)}
+.transfer-note span {color:var(--tp-accent)}
+.stage-actions {width:100%;display:grid;grid-template-columns:1.6fr 1fr;gap:10px}
+.stage-actions :deep(button) {border-radius:9px;min-height:44px}
+
 .tp-chat-header {
   background: color-mix(in srgb, var(--tp-panel) 78%, transparent);
   -webkit-backdrop-filter: blur(18px);
@@ -1098,17 +1171,23 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
 }
 
 @media (width < 48rem) {
+  .compose-dock {
+    position: absolute;
+    inset: auto 0 0;
+    z-index: 20;
+  }
+  .message-scroll {
+    padding-bottom: calc(var(--dock-height, 60px) + 8px);
+    scroll-padding-bottom: calc(var(--dock-height, 60px) + 8px);
+  }
   .tp-compose-surface {
     padding: 6px max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
   }
 
   .tp-compose-surface::before {
-    top: -18px;
-    background: linear-gradient(transparent, rgb(0 0 0 / 34%));
-    -webkit-mask-image: linear-gradient(transparent, black 64%);
-    mask-image: linear-gradient(transparent, black 64%);
-    -webkit-backdrop-filter: blur(9px);
-    backdrop-filter: blur(9px);
+    background: linear-gradient(transparent, color-mix(in srgb,var(--tp-bg) 38%, transparent));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 
   .tp-compose-row {
@@ -1120,11 +1199,11 @@ usePageTitle(() => contacts.displayName(chatId.value) || t('chats.title'))
   .tp-compose-row > .tp-compose-action,
   .tp-compose-reply,
   .tp-recording {
-    background: rgb(29 30 35 / 68%);
+    background: rgb(24 26 31 / 54%);
     color: white;
     box-shadow: inset 0 1px 1px rgb(255 255 255 / 24%), inset 0 0 0 1px rgb(255 255 255 / 10%), 0 2px 6px rgb(0 0 0 / 15%);
-    -webkit-backdrop-filter: blur(22px) saturate(135%);
-    backdrop-filter: blur(22px) saturate(135%);
+    -webkit-backdrop-filter: blur(5px) saturate(140%);
+    backdrop-filter: blur(5px) saturate(140%);
     border-radius: 23px;
   }
 

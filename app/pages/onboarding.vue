@@ -3,6 +3,7 @@ import { nsecEncode, hexToBytes } from '~~/core/crypto'
 import { getDb } from '~~/core/db'
 
 const identity = useIdentityStore()
+const ui = useUiStore()
 const install = useInstall()
 const settings = useSettingsStore()
 const effectEnabled = useVisualEffects()
@@ -81,7 +82,11 @@ const finish = async () => {
   useTheme().apply()
   if (install.shouldShowBanner.value) install.dismiss()
   await router.replace('/')
-  if (pending) {
+  if (ui.pendingInvite) {
+    const query = Object.fromEntries(new URLSearchParams(ui.pendingInvite))
+    ui.pendingInvite = null
+    await router.push({ path: '/add', query })
+  } else if (pending) {
     const v = pending.value as { pk: string }
     void router.push(`/add?k=${v.pk}`)
   }

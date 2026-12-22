@@ -10,6 +10,7 @@ import type { AppLocale } from '~~/core/prefs'
 const route = useRoute()
 const identity = useIdentityStore()
 const settings = useSettingsStore()
+const archiveStore = useChatsStore()
 const contactsStore = useContactsStore()
 const { t, te } = useI18n()
 const appVersion = useRuntimeConfig().public.appVersion as string
@@ -25,6 +26,7 @@ const section = computed(() => String(route.params.section ?? 'appearance'))
 
 const colorNames = ['green', 'cyan', 'amber', 'indigo', 'violet', 'rose', 'blue', 'lime']
 const neutralNames = ['zinc', 'slate', 'stone', 'gray', 'neutral']
+const modeIcons = { dark: 'i-lucide-moon', light: 'i-lucide-sun', system: 'i-lucide-monitor' }
 const colorModes = ['dark', 'light', 'system'] as const
 const PRESET_SWATCH: Record<string, string> = Object.fromEntries(THEME_PRESETS.map((p) => [p.id, p.accent]))
 /** literal fills for the primary-color swatches (Tailwind 500 shades) */
@@ -40,6 +42,10 @@ const SWATCH_HEX: Record<string, string> = {
 }
 
 // appearance
+const activePreset = computed(() => {
+  const { primary, neutral, accent } = settings.appearance
+  return THEME_PRESETS.find(p => p.primary === primary && p.neutral === neutral && p.accent === accent)?.id ?? ''
+})
 const primary = computed(() => settings.appearance.primary)
 const accent = computed(() => settings.appearance.accent ?? '')
 const setPrimary = (c: string) => theme.update({ primary: c })
@@ -310,7 +316,7 @@ usePageTitle(sectionTitle)
 </script>
 
 <template>
-  <div class="flex-1 overflow-y-auto overscroll-contain">
+  <div class="preferences flex-1 overflow-y-auto overscroll-contain">
     <div class="max-w-2xl w-full mx-auto p-3 flex flex-col gap-4">
       <div class="flex items-center gap-3 sticky top-0 z-10 bg-(--tp-bg) py-1 -my-1">
         <BackLink to="/settings" replace :label="t('nav.back')" />
@@ -320,13 +326,10 @@ usePageTitle(sectionTitle)
     <!-- APPEARANCE -->
     <div v-if="section === 'appearance'" class="flex flex-col gap-4">
       <div class="tp-panel overflow-hidden divide-y divide-(--tp-border)">
-        <div class="px-3 py-2.5 flex items-center gap-3 min-w-0">
-          <div class="flex-1 min-w-0 text-sm">{{ t('settings.appearance.colorMode') }}</div>
-          <USelect
+        <div class="option-block">
+          <SettingsChoices :label="t('settings.appearance.colorMode')"
             :model-value="settings.appearance.colorMode"
-            :items="colorModes.map((m) => ({ label: t(`settings.appearance.${m}`), value: m }))"
-            class="w-36 max-w-[55%]"
-            size="sm"
+            :items="colorModes.map((m) => ({ label: t(`settings.appearance.${m}`), value: m, icon: modeIcons[m] }))"
             @update:model-value="setMode(String($event))"
           />
         </div>
@@ -339,20 +342,10 @@ usePageTitle(sectionTitle)
         :label="t('settings.sections.animations')" />
 
       <div class="tp-panel p-3 flex flex-col gap-4">
-        <div class="flex flex-col gap-2 min-w-0">
-          <p class="text-sm font-medium">{{ t('settings.appearance.presets') }}</p>
-          <div class="flex flex-wrap gap-2">
-            <UButton
-              v-for="p in theme.presets"
-              :key="p.id"
-              size="sm"
-              :variant="settings.appearance.presetId === p.id ? 'soft' : 'outline'"
-              :color="settings.appearance.presetId === p.id ? 'primary' : 'neutral'"
-              :label="p.label"
-              @click="theme.applyPreset(p.id)"
-            />
-          </div>
-        </div>
+        <SettingsChoices :label="t('settings.appearance.presets')"
+          :model-value="activePreset"
+          :items="theme.presets.map(p => ({ label: p.label, value: p.id, color: p.accent }))"
+          @update:model-value="theme.applyPreset($event)" />
 
         <div class="flex flex-col gap-2 min-w-0">
           <p class="text-sm font-medium">{{ t('settings.appearance.primary') }}</p>
@@ -409,23 +402,17 @@ usePageTitle(sectionTitle)
           </div>
           <input type="range" min="13" max="18" step="1" :value="settings.appearance.fontSize" class="w-full accent-(--tp-accent)" @input="theme.update({ fontSize: Number(($event.target as HTMLInputElement).value) })">
         </div>
-        <div class="px-3 py-2.5 flex items-center gap-3 min-w-0">
-          <div class="flex-1 min-w-0 text-sm">{{ t('settings.appearance.density') }}</div>
-          <USelect
+        <div class="option-block">
+          <SettingsChoices :label="t('settings.appearance.density')"
             :model-value="settings.appearance.density"
             :items="[{ label: t('settings.appearance.compact'), value: 'compact' }, { label: t('settings.appearance.comfortable'), value: 'comfortable' }]"
-            class="w-36 max-w-[55%]"
-            size="sm"
             @update:model-value="theme.update({ density: $event as 'compact' | 'comfortable' })"
           />
         </div>
-        <div class="px-3 py-2.5 flex items-center gap-3 min-w-0">
-          <div class="flex-1 min-w-0 text-sm">{{ t('settings.appearance.bubbleStyle') }}</div>
-          <USelect
+        <div class="option-block">
+          <SettingsChoices :label="t('settings.appearance.bubbleStyle')"
             :model-value="settings.appearance.bubbleStyle"
             :items="[{ label: t('settings.appearance.classic'), value: 'classic' }, { label: t('settings.appearance.flat'), value: 'flat' }]"
-            class="w-36 max-w-[55%]"
-            size="sm"
             @update:model-value="theme.update({ bubbleStyle: $event as 'classic' | 'flat' })"
           />
         </div>
@@ -441,39 +428,30 @@ usePageTitle(sectionTitle)
     <!-- LANGUAGE -->
     <AnimationSettings v-else-if="section === 'animations'" />
     <div v-else-if="section === 'language'" class="tp-panel overflow-hidden divide-y divide-(--tp-border)">
-      <div class="px-3 py-2.5 flex items-center gap-3 min-w-0">
-        <div class="flex-1 min-w-0 text-sm">{{ t('settings.language.title') }}</div>
-        <USelect
+      <div class="option-block">
+        <SettingsChoices :label="t('settings.language.title')"
           :model-value="settings.language"
-          :items="[{ label: t('settings.language.en'), value: 'en' }, { label: t('settings.language.fa'), value: 'fa' }]"
-          class="w-36 max-w-[55%]"
-          size="sm"
+          :items="[{ label: 'English', value: 'en' }, { label: 'فارسی', value: 'fa' }]"
           @update:model-value="setLang($event as AppLocale)"
         />
       </div>
-      <div class="px-3 py-2.5 flex items-center gap-3 min-w-0 flex-wrap">
-        <div class="flex-1 min-w-full sm:min-w-0 text-sm">{{ t('settings.language.calendar') }}</div>
-        <URadioGroup
+      <div class="option-block">
+        <SettingsChoices :label="t('settings.language.calendar')"
           :model-value="settings.jalali ? 'jalali' : 'gregorian'"
           :items="[
             { label: t('settings.language.jalali'), value: 'jalali' },
             { label: t('settings.language.gregorian'), value: 'gregorian' },
           ]"
-          orientation="horizontal"
-          size="sm"
           @update:model-value="settings.update({ jalali: $event === 'jalali' })"
         />
       </div>
-      <div class="px-3 py-2.5 flex items-center gap-3 min-w-0 flex-wrap">
-        <div class="flex-1 min-w-full sm:min-w-0 text-sm">{{ t('settings.language.digits') }}</div>
-        <URadioGroup
+      <div class="option-block">
+        <SettingsChoices :label="t('settings.language.digits')"
           :model-value="settings.persianDigits ? 'persian' : 'latin'"
           :items="[
             { label: t('settings.language.persianDigits'), value: 'persian' },
             { label: t('settings.language.latinDigits'), value: 'latin' },
           ]"
-          orientation="horizontal"
-          size="sm"
           @update:model-value="settings.update({ persianDigits: $event === 'persian' })"
         />
       </div>
@@ -551,15 +529,12 @@ usePageTitle(sectionTitle)
     <!-- CONNECTION -->
     <div v-else-if="section === 'connection'" class="flex flex-col gap-3">
       <div class="tp-panel p-3 flex flex-col gap-2">
-        <p class="text-sm font-medium">{{ t('settings.connection.mode') }}</p>
-        <URadioGroup
+        <SettingsChoices :label="t('settings.connection.mode')"
           :model-value="settings.webrtcMode"
           :items="[
             { label: t('settings.connection.direct'), value: 'direct' },
             { label: t('settings.connection.relayOnly'), value: 'relay' },
           ]"
-          orientation="horizontal"
-          size="sm"
           @update:model-value="settings.update({ webrtcMode: $event === 'relay' ? 'relay' : 'direct' })"
         />
         <p class="text-xs text-dimmed">{{ settings.webrtcMode === 'relay' ? t('settings.connection.relayOnlyHint') : t('settings.connection.directHint') }}</p>
@@ -582,9 +557,8 @@ usePageTitle(sectionTitle)
           <UButton :label="t('settings.backup.import')" variant="soft" icon="i-lucide-upload" size="sm" :loading="importBusy" @click="importPick" />
           <input ref="importFile" type="file" accept="application/json" class="hidden" @change="importNow">
         </div>
-        <div class="flex items-center gap-3 min-w-0 pt-1">
-          <div class="flex-1 min-w-0 text-sm">{{ t('settings.backup.importMode') }}</div>
-          <USelect v-model="importMode" :items="[{ label: t('settings.backup.merge'), value: 'merge' }, { label: t('settings.backup.replace'), value: 'replace' }]" class="w-36 max-w-[55%]" size="sm" />
+        <div class="option-block">
+          <SettingsChoices :label="t('settings.backup.importMode')" :model-value="importMode" @update:model-value="importMode = $event === 'replace' ? 'replace' : 'merge'" :items="[{ label: t('settings.backup.merge'), value: 'merge' }, { label: t('settings.backup.replace'), value: 'replace' }]" />
         </div>
       </div>
       <div class="tp-panel p-3 tp-mono text-xs text-dimmed flex flex-col gap-1">
@@ -649,6 +623,17 @@ usePageTitle(sectionTitle)
     </div>
 
     <!-- BLOCKED -->
+    <div v-else-if="section === 'archived'" class="tp-panel divide-y divide-(--tp-border)">
+      <p v-if="!archiveStore.archivedIds.size" class="text-center text-sm text-dimmed py-10">{{ t('settings.archivedEmpty') }}</p>
+      <div v-for="pk in archiveStore.archivedIds" :key="pk" class="flex items-center gap-2 p-3">
+        <NuxtLink :to="'/chat/' + pk" class="flex flex-1 min-w-0 items-center gap-2">
+          <Avatar :pk="pk" :name="contactsStore.displayName(pk)" :size="40" />
+          <span class="truncate">{{ contactsStore.displayName(pk) }}</span>
+          <UBadge v-if="archiveStore.unreadFor(pk)" :label="String(archiveStore.unreadFor(pk))" />
+        </NuxtLink>
+        <UButton variant="soft" icon="i-lucide-archive-restore" :label="t('friends.unarchive')" @click="contactsStore.setArchived(pk, false)" />
+      </div>
+    </div>
     <div v-else-if="section === 'blocked'" class="flex flex-col gap-2">
       <div class="tp-panel overflow-hidden divide-y divide-(--tp-border)">
         <div v-if="!contactsStore.blocks.length" class="text-center text-sm text-dimmed py-10">{{ t('settings.blocked.empty') }}</div>
@@ -679,3 +664,16 @@ usePageTitle(sectionTitle)
   </div>
 </template>
 
+<style scoped>
+.preferences {
+  --edge: color-mix(in srgb,var(--tp-accent) 12%,var(--tp-border));
+}
+.preferences .tp-panel {
+  background:linear-gradient(145deg,color-mix(in srgb,var(--tp-accent) 4%,var(--tp-panel)),var(--tp-panel) 60%);
+  border-radius:18px;
+  border-color:var(--edge);
+}
+.option-block {padding:16px}
+.preferences h1 {font-size:1.25rem;letter-spacing:-.02em}
+.preferences :deep([role=switch]) {cursor:pointer}
+</style>

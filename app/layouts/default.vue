@@ -20,29 +20,18 @@ const appIcon = useAppIcon();
 // Telegram-like sidebar: toggle + drag-resize, remembered across sessions
 const sidebarOpen = useLocalStorage("tp.sidebarOpen", true);
 const sidebarWidth = useLocalStorage("tp.sidebarWidth", 256);
+const chatListWidth = useLocalStorage("tp.chatListWidth", 0);
+const { width: viewport } = useWindowSize();
 const resizing = ref(false);
-
-const onResizeStart = (e: PointerEvent) => {
-  e.preventDefault();
-  resizing.value = true;
-  const startX = e.clientX;
-  const startWidth = sidebarWidth.value;
-  const rtl = document.documentElement.dir === "rtl";
-  const onMove = (ev: PointerEvent) => {
-    const dx = ev.clientX - startX;
-    sidebarWidth.value = Math.min(
-      440,
-      Math.max(200, Math.round(startWidth + (rtl ? -dx : dx))),
-    );
-  };
-  const onUp = () => {
-    resizing.value = false;
-    window.removeEventListener("pointermove", onMove);
-    window.removeEventListener("pointerup", onUp);
-  };
-  window.addEventListener("pointermove", onMove);
-  window.addEventListener("pointerup", onUp);
-};
+const menuWidth = computed(() => Math.max(200, Math.min(440, sidebarWidth.value || 256)));
+// Preserve the preferred size when the window temporarily gets narrower.
+const chatMax = computed(() => Math.max(264, Math.min(520,
+  viewport.value - (sidebarOpen.value ? menuWidth.value : 0) - 360,
+)));
+const listWidth = computed(() => {
+  const preferred = chatListWidth.value || Math.min(384, Math.round(viewport.value * 0.26));
+  return Math.max(264, Math.min(chatMax.value, preferred));
+});
 
 // Header chip: ONLY "online" / "connecting" / "offline" (the mapping lives in
 // core/connection.ts). HOW the transport is carried (direct vs relay, queueing)
@@ -204,16 +193,11 @@ watch(activeTab, (next, previous) => {
       v-if="!onboarding"
       class="sticky top-0 z-30 tp-panel border-x-0 border-t-0 rounded-none flex items-center gap-1.5 px-2 sm:gap-2 sm:px-3 min-h-13 shrink-0 flex-wrap py-1"
     >
-      <UButton
-        :icon="
-          sidebarOpen ? 'i-lucide-panel-left-close' : 'i-lucide-panel-left-open'
-        "
-        variant="ghost"
-        size="sm"
-        class="hidden md:inline-flex rtl:rotate-180"
-        :aria-label="t('common.menu')"
-        @click="sidebarOpen = !sidebarOpen"
-      />
+      <button v-if="!inAccountFlow" type="button" class="panel-toggle hidden md:inline-flex"
+        aria-controls="primary-sidebar" :aria-expanded="sidebarOpen"
+        :aria-label="t('common.menu')" :title="t('common.menu')" @click="sidebarOpen = !sidebarOpen">
+        <UIcon :name="sidebarOpen ? 'i-lucide-panel-left-close' : 'i-lucide-panel-left-open'" class="rtl:rotate-180" />
+      </button>
       <NuxtLink
         to="/"
         class="flex items-center gap-2 font-bold ltr:tracking-wide"
@@ -271,10 +255,10 @@ watch(activeTab, (next, previous) => {
       <!-- desktop sidebar (collapsible + drag-resizable like Telegram) -->
       <nav
         v-if="!inAccountFlow"
-        v-show="sidebarOpen"
+        id="primary-sidebar" v-show="sidebarOpen"
         class="hidden md:flex shrink-0 relative flex-col gap-1 p-3 border-e border-(--tp-border)"
         :class="{ 'liquid-menu': effectEnabled('liquidObject') && !mobile }"
-        :style="{ width: `${sidebarWidth}px` }"
+        :style="{ width: `${menuWidth}px` }"
         aria-label="main"
       >
         <CanvasEffect v-if="effectEnabled('liquidObject') && !mobile && sidebarOpen" name="liquidObject" />
@@ -295,20 +279,22 @@ watch(activeTab, (next, previous) => {
         </UButton>
         <div class="flex-1" />
         <div dir="ltr" class="tp-mono text-[11px] text-dimmed px-2 self-start">ver {{ appVersion }}</div>
-        <!-- drag handle -->
-        <div
-          class="absolute top-0 bottom-0 end-0 w-1.5 cursor-col-resize touch-none hover:bg-(--tp-accent)/20 transition-colors"
-          :aria-label="t('common.resize')"
-          @pointerdown="onResizeStart"
-        />
+        <SidebarDivider :value="menuWidth" :min="200" :max="440" :rtl="rtl"
+          :label="t('nav.primary')" controls="primary-sidebar"
+          @resize="sidebarWidth = $event" @dragging="resizing = $event" />
       </nav>
 
       <aside
         v-if="inChatWorkspace"
-        class="hidden lg:flex w-[clamp(16rem,26vw,24rem)] shrink-0 flex-col border-e border-(--tp-border) bg-(--tp-panel)/45"
+        id="chat-sidebar"
+        class="relative hidden lg:flex shrink-0 flex-col border-e border-(--tp-border) bg-(--tp-panel)/45"
+        :style="{ width: listWidth + 'px' }"
         :aria-label="t('chats.title')"
       >
         <ChatList in-sidebar :focus-search="!inChat" />
+        <SidebarDivider :value="listWidth" :min="264" :max="chatMax" :rtl="rtl"
+          :label="t('chats.title')" controls="chat-sidebar"
+          @resize="chatListWidth = $event" @dragging="resizing = $event" />
       </aside>
 
       <main
@@ -323,6 +309,7 @@ watch(activeTab, (next, previous) => {
 
     <MobileNav
       v-if="!inChat && !inAccountFlow"
+      :class="{ 'over-chats': inChatWorkspace }"
       :items="nav"
       :active="activeTab"
       :preview="preview"
@@ -345,6 +332,14 @@ watch(activeTab, (next, previous) => {
 </template>
 
 <style scoped>
+.panel-toggle {
+  width: 36px; height: 36px; align-items: center; justify-content: center;
+  cursor: pointer; border-radius: 12px; font-size: 20px;
+  color: var(--ui-text-muted);
+}
+.panel-toggle[aria-expanded=true] { color: var(--tp-accent); background: color-mix(in srgb,var(--tp-accent) 9%,transparent); }
+.panel-toggle:hover { background: color-mix(in srgb,var(--tp-accent) 16%,transparent); }
+
 .tp-page { transition: translate 300ms var(--tp-spring); }
 .tp-page.dragging { translate: var(--drag) 0; transition: none; }
 .liquid-menu > a { transition: transform .42s var(--tp-spring), border-radius .32s ease, background-color .25s ease; }

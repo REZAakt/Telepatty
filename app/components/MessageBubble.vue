@@ -14,6 +14,7 @@ const props = defineProps<{
   transfer?: { progress: number; state: 'waiting' | 'transferring' | 'failed' }
 }>()
 const emit = defineEmits<{
+  (e: 'select'): void
   (e: 'reply'): void
   (e: 'copy'): void
   (e: 'delete'): void
@@ -67,7 +68,8 @@ const attachmentKindLabel = computed(() =>
 const items = computed(() => [
   [
     { icon: 'i-lucide-reply', label: t('msg.reply'), onSelect: () => emit('reply') },
-    { icon: 'i-lucide-copy', label: t('msg.copyText'), onSelect: () => emit('copy') },
+    { icon: 'i-lucide-check-check', label: t('msg.select'), onSelect: () => emit('select') },
+    { icon: 'i-lucide-copy', label: t('msg.copyText'), disabled: !props.msg.body, onSelect: () => emit('copy') },
     { icon: 'i-lucide-trash-2', label: t('msg.deleteForMe'), onSelect: () => emit('delete') },
   ],
 ])
@@ -79,7 +81,6 @@ let pointerId: number | null = null
 
 function onPointerDown(e: PointerEvent): void {
   if (e.pointerType !== 'touch') return
-  onMenuPointerDown()
   pointerId = e.pointerId
   track.reset()
   track.onDown(e.clientX, e.clientY)
@@ -87,7 +88,6 @@ function onPointerDown(e: PointerEvent): void {
 function onPointerMove(e: PointerEvent): void {
   if (pointerId !== e.pointerId) return
   const s = track.onMove(e.clientX, e.clientY)
-  if (s.phase !== 'undecided') onMenuPointerUp()
   if (s.phase === 'vertical') {
     swipeState.value = { active: false, dx: 0, progress: 0 }
     return
@@ -98,7 +98,6 @@ function onPointerMove(e: PointerEvent): void {
 }
 function onPointerUp(e: PointerEvent): void {
   if (pointerId !== e.pointerId) return
-  onMenuPointerUp()
   pointerId = null
   const fired = track.onUp()
   if (fired) {
@@ -108,28 +107,10 @@ function onPointerUp(e: PointerEvent): void {
   swipeState.value = { active: false, dx: 0, progress: 0 } // spring back
 }
 function onPointerCancel(): void {
-  onMenuPointerUp()
   pointerId = null
   track.reset()
   swipeState.value = { active: false, dx: 0, progress: 0 }
 }
-
-/* ---------------------------- long-press menu --------------------------- */
-const menuOpen = ref(false)
-let pressTimer: ReturnType<typeof setTimeout> | null = null
-function onMenuPointerDown(): void {
-  if (pressTimer) clearTimeout(pressTimer)
-  pressTimer = setTimeout(() => {
-    menuOpen.value = true
-    vibrateReply(8)
-  }, 450)
-}
-function onMenuPointerUp(): void {
-  if (pressTimer) clearTimeout(pressTimer)
-  pressTimer = null
-}
-
-onBeforeUnmount(onMenuPointerUp)
 
 const bubbleStyle = computed(() => {
   // pan-y keeps native vertical scroll (and the iOS edge-swipe) alive; we only
@@ -159,6 +140,7 @@ const replyIconSide = computed(() => (mine.value ? 'end-0' : 'start-0'))
           :style="{ opacity: swipeOpacity }"
           aria-hidden="true"
         />
+        <UContextMenu :items="items">
         <div
           class="max-w-full px-3 py-1.5 min-w-0 relative tp-bubble rounded-(--ui-radius)"
           :class="[
@@ -222,14 +204,14 @@ const replyIconSide = computed(() => (mine.value ? 'end-0' : 'start-0'))
             v-if="kind !== 'text' && !isRenderableImage && !(kind === 'video' && file.url.value) && !file.mime.value.startsWith('audio/')"
             :href="file.url.value || undefined"
             :download="file.url.value ? file.name.value || fileMeta?.name || '' : undefined"
-            class="mt-1 flex items-center gap-2 min-w-0 max-w-full rounded-md border border-(--tp-border) bg-(--tp-bg)/50 px-2 py-1.5"
+            class="my-1 flex items-center gap-3 min-w-0 max-w-full rounded-2xl border border-(--tp-border) bg-(--tp-bg)/60 p-3"
             :class="file.url.value ? 'cursor-pointer hover:border-(--tp-accent)' : ''"
             @click="onFileCardClick"
           >
-            <UIcon :name="fileIcon" class="size-4 shrink-0 text-(--tp-accent)" aria-hidden="true" />
+            <UIcon :name="fileIcon" class="size-6 shrink-0 text-(--tp-accent)" aria-hidden="true" />
             <span class="flex flex-col min-w-0">
-              <span class="truncate text-(--tp-font-size)" dir="auto">{{ isGif ? t('picker.gif') : file.name.value || fileMeta?.name || attachmentKindLabel }}</span>
-              <span class="tp-mono text-[10px] text-dimmed">{{ formatBytes(file.size.value || fileMeta?.size) }}</span>
+              <span class="truncate font-semibold" dir="auto">{{ isGif ? t('picker.gif') : file.name.value || fileMeta?.name || attachmentKindLabel }}</span>
+              <span class="text-xs text-muted">{{ formatBytes(file.size.value || fileMeta?.size) }}</span>
             </span>
           </a>
 
@@ -238,12 +220,12 @@ const replyIconSide = computed(() => (mine.value ? 'end-0' : 'start-0'))
             <div v-if="transfer && transfer.state === 'transferring'" class="h-1 rounded-full bg-(--tp-border) overflow-hidden">
               <div class="h-full bg-(--tp-accent) transition-all" :style="{ width: `${Math.round(transfer.progress * 100)}%` }" />
             </div>
-            <div class="flex items-center gap-2 justify-end">
-              <span v-if="transfer?.state === 'waiting'" class="tp-mono text-[10px] text-dimmed">{{ t('files.waitingDirect') }}</span>
-              <span v-else-if="transfer?.state === 'failed'" class="tp-mono text-[10px] text-error">{{ t('files.failed') }}</span>
+            <div class="flex items-center flex-wrap gap-2 justify-between py-1">
+              <span v-if="transfer?.state === 'waiting'" class="text-xs text-muted">{{ t('files.waitingDirect') }}</span>
+              <span v-else-if="transfer?.state === 'failed'" class="text-xs text-error">{{ t('files.failed') }}</span>
               <UButton
                 v-if="transfer?.state === 'failed' && mine"
-                size="xs"
+                size="sm"
                 variant="ghost"
                 icon="i-lucide-refresh-cw"
                 :aria-label="t('common.retry')"
@@ -251,16 +233,17 @@ const replyIconSide = computed(() => (mine.value ? 'end-0' : 'start-0'))
               />
               <UButton
                 v-if="transfer?.state === 'transferring' && mine"
-                size="xs"
+                size="sm"
                 variant="ghost"
                 icon="i-lucide-x"
                 :aria-label="t('common.cancel')"
                 @click.stop="emit('cancel-file')"
               />
               <UButton
-                v-if="!mine && !file.url.value"
-                size="xs"
+                v-if="!mine && !file.url.value && transfer?.state !== 'transferring'"
+                size="sm"
                 variant="soft"
+                class="rounded-xl min-h-10 justify-center grow"
                 icon="i-lucide-download"
                 :label="t('common.download')"
                 @click.stop="emit('download')"
@@ -290,6 +273,7 @@ const replyIconSide = computed(() => (mine.value ? 'end-0' : 'start-0'))
             <UButton size="xs" color="error" variant="soft" :label="t('common.retry')" icon="i-lucide-refresh-cw" @click="$emit('retry')" />
           </div>
         </div>
+        </UContextMenu>
       </div>
       <!-- hover controls (desktop); long-press opens the same menu on touch -->
       <div
@@ -297,8 +281,8 @@ const replyIconSide = computed(() => (mine.value ? 'end-0' : 'start-0'))
         :class="mine ? 'end-full flex-row-reverse' : 'start-full'"
       >
         <UButton size="xs" variant="ghost" icon="i-lucide-reply" :aria-label="t('msg.reply')" @click="$emit('reply')" />
-        <UDropdownMenu v-model:open="menuOpen" :items="items">
-          <UButton size="xs" variant="ghost" icon="i-lucide-more-horizontal" :aria-label="t('common.menu')" @pointerdown="onMenuPointerDown" @pointerup="onMenuPointerUp" @pointerleave="onMenuPointerUp" />
+        <UDropdownMenu :items="items">
+          <UButton size="xs" variant="ghost" icon="i-lucide-more-horizontal" :aria-label="t('common.menu')" />
         </UDropdownMenu>
       </div>
     </div>

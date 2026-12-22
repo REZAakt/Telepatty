@@ -114,7 +114,13 @@
     "presenceChecking": "Checking availability…",
     "presenceUnreachable": "No response yet",
     "presenceNoNetwork": "Your connection is offline",
-    "selectConversation": "Choose a conversation to start chatting.",
+    "all": "All",
+    "unreadTab": "Unread",
+    "pinnedTab": "Pinned",
+    "noMatches": "No matching chats",
+    "newChat": "New chat",
+    "startConversation": "Start a conversation",
+    "selectConversation": "Choose a chat from the list or send a message to a friend.",
     "disappearingTitle": "Disappearing timer",
     "pinLimit": "You can pin up to {n} chats — unpin one first."
   },
@@ -129,6 +135,7 @@
     "symbols": "Symbols",
     "nature": "Animals and objects",
     "search": "Search GIFs",
+    "gifHint": "Search for a GIF or explore a topic below.",
     "trending": "Trending",
     "more": "Show more",
     "play": "Play GIF from GIPHY",
@@ -140,7 +147,7 @@
     "empty": "No GIFs found for this search.",
     "searchFailed": "Couldn’t load GIFs. Try again.",
     "downloadFailed": "Couldn’t prepare this GIF.",
-    "source": "GIF search uses Wikimedia Commons."
+    "source": "Wikimedia Commons"
   },
   "msg": {
     "placeholder": "Message",
@@ -151,6 +158,10 @@
     "video": "Video",
     "fileLabel": "File",
     "jumpToReply": "Jump to quoted message",
+    "select": "Select message",
+    "selected": "Selected: {n}",
+    "confirmSelected": "Delete the selected messages ({n}) just for you?",
+    "copyFailed": "Could not copy text",
     "copyText": "Copy text",
     "deleteForMe": "Delete for me",
     "pending": "pending",
@@ -167,6 +178,17 @@
   },
   "friends": {
     "title": "Friends",
+    "firstFriend": "Add your first friend",
+    "firstHint": "Enter a friend’s invite link or code, or send them your own invite.",
+    "haveInvite": "Have an invite link or code?",
+    "myFriends": "My friends",
+    "inviteTitle": "Your invite is ready",
+    "inviteHelp": "Ask a friend to scan this QR code or send them your invite link.",
+    "noRequests": "No requests yet",
+    "requestsHint": "Your incoming and outgoing friend requests will appear here.",
+    "inviteFriend": "Invite a friend",
+    "requestTitle": "Friend requests",
+    "addHint": "Paste a friend code or invite link, or scan their QR code.",
     "addFriend": "Add friend",
     "myInvite": "My invite",
     "inviteHint": "Share your invite via any channel. The data is in the link fragment (#) so servers never see it.",
@@ -215,6 +237,7 @@
     "rateLimited": "Too many requests from this user — ignored.",
     "empty": "No friends yet",
     "emptyHint": "Exchange invites to add friends. There is no directory — nobody can be searched.",
+    "continueAdd": "Continue",
     "pasteCode": "Paste a friend code or invite link",
     "scanQr": "Scan QR",
     "sendRequest": "Send request",
@@ -342,6 +365,7 @@
       "install": "Install app",
       "about": "About",
       "danger": "Danger zone",
+      "archived": "Archived chats",
       "blocked": "Blocked users"
     },
     "appearance": {
@@ -490,6 +514,7 @@
       "deleteAllConfirm": "Delete EVERYTHING on this device (identity, friends, messages, settings)? This cannot be undone.",
       "wiped": "All local data deleted"
     },
+    "archivedEmpty": "No archived chats yet",
     "blocked": {
       "title": "Blocked users",
       "empty": "Nobody is blocked"
@@ -528,12 +553,14 @@
   "files": {
     "attach": "Attach a file",
     "dropHere": "Drop files to attach",
+    "caption": "Add a caption (optional)",
+    "transferHint": "You both need to be online for the transfer.",
     "previewTitle": "Send files",
     "maxLabel": "5 MB",
     "tooBig": "Max 5 MB",
     "sendOriginal": "Send original",
-    "originalNote": "The original file is sent as-is; metadata (EXIF/GPS) may remain in it.",
-    "reencodeNote": "Photos are resized and re-encoded (max 1600 px) — that removes EXIF/GPS metadata.",
+    "originalNote": "The original may include location metadata.",
+    "reencodeNote": "Photos are resized to 1600 px or less and location metadata is removed.",
     "connectionTimeout": "Both people must be online. If the connection still fails, check TURN in Connection settings.",
     "waitingDirect": "waiting for a direct connection",
     "failed": "transfer failed",

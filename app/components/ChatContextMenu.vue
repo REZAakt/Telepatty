@@ -2,7 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 
 /**
- * Floating chat-list context menu: Pin / Unpin and Delete chat.
+ * Floating chat-list context menu: pin, mute, archive and delete.
  * Opened with a RIGHT-CLICK on desktop (`contextmenu`) and a LONG-PRESS on
  * mobile (pointer events, 500 ms). Closes on any outside click/pointer, Esc,
  * scroll or when the action fires.
@@ -12,10 +12,14 @@ const props = defineProps<{
   x: number
   y: number
   pinned: boolean
+  hasFriend: boolean
+  muted: boolean
   chatName: string
 }>()
 const emit = defineEmits<{
   (e: 'close'): void
+  (e: 'archive'): void
+  (e: 'mute'): void
   (e: 'pin'): void
   (e: 'unpin'): void
   (e: 'delete'): void
@@ -30,19 +34,21 @@ function clamp(): void {
   const w = root.value?.offsetWidth ?? 160
   const h = root.value?.offsetHeight ?? 96
   pos.value = {
-    x: Math.min(props.x, window.innerWidth - w - 8),
-    y: Math.min(props.y, window.innerHeight - h - 8),
+    x: Math.max(8, Math.min(props.x, window.innerWidth - w - 8)),
+    y: Math.max(8, Math.min(props.y, window.innerHeight - h - 8)),
   }
 }
 onMounted(() => {
   clamp()
   window.addEventListener('resize', onOutside)
+  window.addEventListener('scroll', onOutside, true)
   window.addEventListener('pointerdown', onOutside, true)
   window.addEventListener('pointermove', onOutsideMove, true)
   window.addEventListener('keydown', onKey, true)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onOutside)
+  window.removeEventListener('scroll', onOutside, true)
   window.removeEventListener('pointerdown', onOutside, true)
   window.removeEventListener('pointermove', onOutsideMove, true)
   window.removeEventListener('keydown', onKey, true)
@@ -50,7 +56,7 @@ onBeforeUnmount(() => {
 
 /** any pointer outside the menu closes it (capture: runs before row handlers) */
 function onOutside(e: Event): void {
-  if (root.value && !root.value.contains(e.target as Node)) emit('close')
+  if (root.value && (!(e.target instanceof Node) || !root.value.contains(e.target))) emit('close')
 }
 /**
  * A long-press DRAG (finger moves >10px while STILL OUTSIDE the menu) closes
@@ -62,7 +68,7 @@ function onOutside(e: Event): void {
 let sx = 0
 let sy = 0
 function onOutsideMove(e: PointerEvent): void {
-  if (root.value?.contains(e.target as Node)) return
+  if (e.pointerType === 'mouse' || !e.buttons || root.value?.contains(e.target as Node)) return
   if (sx === 0 && sy === 0) {
     sx = e.clientX
     sy = e.clientY
@@ -81,22 +87,26 @@ function onKey(e: KeyboardEvent): void {
   }
 }
 
-function act(action: 'pin' | 'unpin' | 'delete'): void {
+function act(action: 'archive' | 'mute' | 'pin' | 'unpin' | 'delete'): void {
   if (action === 'pin') emit('pin')
   else if (action === 'unpin') emit('unpin')
+  else if (action === 'archive') emit('archive')
+  else if (action === 'mute') emit('mute')
   else emit('delete')
   emit('close')
 }
 </script>
 
 <template>
+  <Teleport to="body">
   <div
     ref="root"
-    role="menu"
-    class="fixed z-[90] tp-panel p-1 min-w-40 shadow-xl"
+    role="menu" @contextmenu.prevent
+    class="fixed z-[90] tp-panel p-1 min-w-44 max-w-[90vw] max-h-[90dvh] overflow-auto shadow-xl"
     :style="{ top: `${pos.y}px`, left: `${pos.x}px` }"
   >
     <p class="tp-mono text-[10px] text-dimmed px-2 py-1 truncate">{{ chatName }}</p>
+    <template v-if="hasFriend">
     <button
       v-if="!pinned"
       type="button"
@@ -118,6 +128,15 @@ function act(action: 'pin' | 'unpin' | 'delete'): void {
       {{ t('friends.unpin') }}
     </button>
 
+    <button type="button" role="menuitem" class="w-full flex items-center gap-2 p-2 rounded-lg text-sm hover:bg-elevated cursor-pointer" @click.stop="act('mute')">
+      <UIcon :name="muted ? 'i-lucide-bell' : 'i-lucide-bell-off'" />
+      {{ muted ? t('friends.unmute') : t('friends.mute') + ' · ' + t('friends.mute8h') }}
+    </button>
+    </template>
+    <button type="button" role="menuitem" class="w-full flex items-center gap-2 p-2 rounded-lg text-sm hover:bg-elevated cursor-pointer" @click.stop="act('archive')">
+      <UIcon name="i-lucide-archive" />
+      {{ t('friends.archive') }}
+    </button>
     <!--
       Delete chat: the only way to drop a thread whose contact is gone (blocked,
       unfriended or unblocked-but-not-re-added) — it lives here so it works from
@@ -134,4 +153,5 @@ function act(action: 'pin' | 'unpin' | 'delete'): void {
       {{ t('chats.deleteChat') }}
     </button>
   </div>
+  </Teleport>
 </template>
