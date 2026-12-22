@@ -104,10 +104,12 @@ onMounted(() => {
     stopTransportWatch = watch(() => ui.transportStatus, checkRelays)
   }
   ui.updateState = checkUpdateResult(app.buildId)
-  if (ui.updateState !== 'idle') {
+  if (ui.updateState === 'failed') {
+    ui.updateIssue = navigator.onLine ? null : 'offline'
+  } else if (ui.updateState === 'success') {
     feedbackTimer = setTimeout(() => {
-      if (ui.updateState === 'success' || ui.updateState === 'failed') ui.updateState = 'idle'
-    }, ui.updateState === 'success' ? 1800 : 6500)
+      if (ui.updateState === 'success') ui.updateState = 'idle'
+    }, 1800)
   }
   void check()
   interval = setInterval(check, 120_000)

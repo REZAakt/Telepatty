@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { activateUpdate, rememberUpdate, requestWaitingUpdate } from '../services/app-update'
 
-defineProps<{ compact?: boolean }>()
+const props = defineProps<{ compact?: boolean }>()
 const { t } = useI18n()
 const ui = useUiStore()
 const { app } = useRuntimeConfig()
-const router = useRouter()
 const route = useRoute()
 const busy = computed(() => ui.updateState === 'applying' || ui.updateState === 'checking')
 const failed = computed(() => ui.updateState === 'failed')
@@ -14,9 +13,21 @@ const title = computed(() => {
   if (issue.value) return t(`update.${issue.value}Title`)
   return t(failed.value ? 'update.failed' : 'notifications.updateReady')
 })
+const failureBody = computed(() => {
+  if (issue.value === 'offline') return t('update.offlineBody')
+  const reason = issue.value ? t(`update.${issue.value}Body`) : t('update.unchangedBody')
+  return `${reason} ${t('update.vpnHint')}`
+})
+
+// The header stays mounted even if a blocked origin prevents loading Settings.
+// Only this instance opens a dialog, including for attempts made in Settings.
+const showFailure = ref(false)
+if (props.compact) {
+  watch(failed, value => { showFailure.value = value }, { immediate: true })
+}
 
 async function applyUpdate() {
-  if (!ui.hasUpdate || busy.value) return
+  if ((!ui.hasUpdate && !failed.value) || busy.value) return
   ui.updateState = 'checking'
   ui.updateIssue = null
   try {
@@ -36,14 +47,18 @@ async function applyUpdate() {
       ui.updateIssue = navigator.onLine ? result.issue : 'offline'
     }
   } catch {
-    ui.updateIssue = ui.updateState === 'applying' ? 'install' : navigator.onLine ? 'unreachable' : 'offline'
+    ui.updateIssue = !navigator.onLine ? 'offline' : ui.updateState === 'applying' ? 'install' : 'unreachable'
   }
   ui.updateState = 'failed'
-  if (route.path !== '/settings/install') await router.push('/settings/install')
 }
 </script>
 
 <template>
+  <UModal v-if="compact && failed" v-model:open="showFailure" :title="title" :description="failureBody">
+    <template #footer>
+      <UButton block :label="t('update.retry')" icon="i-lucide-refresh-cw" @click="applyUpdate" />
+    </template>
+  </UModal>
   <div
     v-if="(ui.hasUpdate || ui.updateState !== 'idle') && !(compact && route.path === '/settings/install')"
     class="tp-update flex items-center"
@@ -67,14 +82,12 @@ async function applyUpdate() {
           <p v-if="ui.announcedRelease" class="text-xs mt-1 text-muted">
             {{ t('update.release') }} <bdi dir="ltr">{{ ui.announcedRelease.version }} · #{{ ui.announcedRelease.sequence }}</bdi>
           </p>
-          <p v-if="issue || !failed" class="text-sm text-muted leading-relaxed mt-2">
-            {{ t(issue ? `update.${issue}Body` : ui.updateReady ? 'update.downloaded' : 'notifications.updateBody') }}
+          <p class="text-sm text-muted leading-relaxed mt-2">
+            {{ failed ? failureBody : t(ui.updateReady ? 'update.downloaded' : 'notifications.updateBody') }}
           </p>
         </div>
       </div>
-      <p v-else-if="!ui.hasUpdate" class="text-error text-xs">{{ title }}</p>
       <button
-        v-if="ui.hasUpdate"
         type="button"
         class="tp-update-button"
         :disabled="busy"
@@ -83,7 +96,7 @@ async function applyUpdate() {
         @click="applyUpdate"
       >
         <UIcon v-if="!compact" :name="busy || issue ? 'i-lucide-refresh-cw' : 'i-lucide-download'" class="size-4" :class="{ 'animate-spin': busy }" />
-        <span>{{ t(busy ? `update.${ui.updateState}` : compact ? 'update.short' : issue ? 'update.retry' : 'update.now') }}</span>
+        <span>{{ t(busy ? `update.${ui.updateState}` : compact ? 'update.short' : failed ? 'update.retry' : 'update.now') }}</span>
       </button>
     </template>
   </div>
