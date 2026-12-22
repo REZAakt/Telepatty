@@ -52,6 +52,7 @@ export interface FileTransferDeps {
   send: (env: Envelope) => Promise<boolean>
   /** is the direct DataChannel to this peer open? */
   isDirect: (peerPk: string) => boolean
+  checkPeer: (peerPk: string) => void
   bufferedAmount?: (peerPk: string) => number
   /** send one raw chunk frame over the peer channel */
   rawSend: (peerPk: string, raw: string) => boolean
@@ -75,6 +76,7 @@ interface ReceiveState {
   messageId: string
   receiver: FileReceiver
   lastAcked: number
+  retry?: ReturnType<typeof setTimeout>
   expireAt?: number
 }
 
@@ -113,8 +115,9 @@ export class FileTransferManager {
   private outBytes = new Map<string, Uint8Array>()
 
   constructor(private deps: FileTransferDeps) {
-    deps.onChannelOpen((pk, open) => {
-      if (!open) return
+    deps.onChannelOpen((pk) => {
+      // A reopened sender must wait for the receiver's current resume index.
+      // The old channel may have buffered chunks which never arrived.
       for (const [transferId, receiver] of this.receivers) {
         if (receiver.chatId === pk) void this.acceptFile(pk, transferId, receiver)
       }
@@ -125,6 +128,19 @@ export class FileTransferManager {
       }
     })
     deps.onRawFrame((pk, raw) => void this.onRawFrame(pk, raw))
+  }
+
+  reconnect(): void {
+    for (const [transferId, receiver] of this.receivers) {
+      if (!this.deps.isDirect(receiver.chatId)) void this.acceptFile(receiver.chatId, transferId, receiver)
+    }
+  }
+
+  stop(): void {
+    for (const state of this.receivers.values()) clearTimeout(state.retry)
+    this.receivers.clear()
+    this.senders.clear()
+    this.outBytes.clear()
   }
 
   /* ------------------------- send side ------------------------- */
@@ -278,7 +294,10 @@ export class FileTransferManager {
   /** A chat envelope carrying file metadata just arrived (normal receive path). */
   async onIncomingFileMessage(env: Envelope): Promise<void> {
     const meta = env.file
-    if (!meta || this.receivers.has(meta.transferId)) return
+    if (!meta || !isReceivableSize(meta) || this.receivers.has(meta.transferId)) return
+    const auto = this.deps.isFriend(env.from) && (meta.mime === 'image/gif' ||
+      (meta.mime.startsWith('image/') && this.deps.autoDownloadImages()))
+    if (!auto && !this.deps.isDirect(env.from)) return
     // Install the receiver before ACK: an open channel can deliver the first
     // chunk as soon as the peer reads the ACK.
     const receiver = {
@@ -289,19 +308,43 @@ export class FileTransferManager {
       expireAt: env.expireAt,
     }
     this.receivers.set(meta.transferId, receiver)
-    // auto-download images from friends; everything else is tap-to-download
-    const auto = meta.mime.startsWith('image/') && this.deps.autoDownloadImages() && this.deps.isFriend(env.from)
-    if (auto || this.deps.isDirect(env.from)) {
-      await this.acceptFile(env.from, meta.transferId, receiver)
-    }
+    await this.acceptFile(env.from, meta.transferId, receiver)
   }
 
-  private async acceptFile(pk: string, transferId: string, receiver: ReceiveState): Promise<void> {
+  // Retry after the 18s WebRTC negotiation window, including when an ACK
+  // raced the sender's local storage write.
+  private async acceptFile(pk: string, transferId: string, receiver: ReceiveState, attempt = 0): Promise<void> {
+    clearTimeout(receiver.retry)
+    if (!this.deps.isFriend(pk) || (receiver.expireAt && receiver.expireAt <= this.deps.clock.now())) {
+      this.receivers.delete(transferId)
+      return
+    }
+    this.armRetry(pk, transferId, receiver, attempt)
+    if (!this.deps.isDirect(pk)) {
+      this.deps.checkPeer(pk)
+      return
+    }
     await this.deps.send(fileAckEnvelope({
       from: this.deps.myPk(),
       to: pk,
       ack: { transferId, accept: true, resumeFrom: receiver.receiver.contiguousIndex },
     }, this.deps.clock, this.deps.lamport))
+  }
+
+  private armRetry(pk: string, transferId: string, receiver: ReceiveState, attempt = 0): void {
+    receiver.retry = setTimeout(() => {
+      if (this.receivers.get(transferId) !== receiver) return
+      if (attempt < 2) {
+        void this.acceptFile(pk, transferId, receiver, attempt + 1)
+        return
+      }
+      // Keep the contiguous prefix briefly for a returning peer, without
+      // retaining partial files indefinitely when the sender stays offline.
+      receiver.retry = setTimeout(() => {
+        if (this.receivers.get(transferId) === receiver) this.receivers.delete(transferId)
+      }, 5 * 60_000)
+      emitBus('file-failed', { chatId: pk, messageId: receiver.messageId, reason: 'connection-timeout', direction: 'in' })
+    }, 20_000)
   }
 
   /** Incoming `file` metadata envelope (dedicated type; E2EE like chat). */
@@ -361,6 +404,7 @@ export class FileTransferManager {
       this.receivers.set(frame.transferId, recv)
     }
     if (recv.chatId !== peerPk) return
+    clearTimeout(recv.retry)
     const verdict = recv.receiver.onChunk(frame.i, chunkFrameBytes(frame))
     if ('rejected' in verdict) {
       await this.deps.send(
@@ -371,6 +415,7 @@ export class FileTransferManager {
       return
     }
     if (!verdict.complete) {
+      this.armRetry(peerPk, frame.transferId, recv)
       emitBus('file-progress', { chatId: recv.chatId, messageId: recv.messageId, progress: recv.receiver.progress, direction: 'in' })
       if (shouldAckNow(recv.lastAcked, recv.receiver.contiguousIndex, recv.receiver.total)) {
         recv.lastAcked = recv.receiver.contiguousIndex
@@ -415,6 +460,7 @@ export class FileTransferManager {
       emitBus('file-stored', { chatId: recv.chatId, messageId: recv.messageId, fileId: transferId, direction: 'in' })
       const msg = await this.deps.db.messages.get(recv.messageId)
       if (msg) {
+        delete msg.downloadRequested
         msg.fileId = transferId
         await this.deps.db.messages.put(msg)
       }
@@ -431,11 +477,15 @@ export class FileTransferManager {
   }
 
   /** Tap-to-download on the receiver side (non-auto images / other files). */
-  async requestDownload(messageId: string): Promise<void> {
+  async requestDownload(messageId: string, restoring = false): Promise<void> {
     const msg = await this.deps.db.messages.get(messageId)
-    if (!msg?.fileMeta || msg.direction !== 'in' || !isReceivableSize(msg.fileMeta)) return
+    if (!msg?.fileMeta || msg.fileId || msg.direction !== 'in' || !isReceivableSize(msg.fileMeta)) return
     if (msg.expireAt && msg.expireAt <= this.deps.clock.now()) return
     const { transferId } = msg.fileMeta
+    if (restoring && this.receivers.has(transferId)) return
+    if (!restoring && !msg.downloadRequested) {
+      await this.deps.db.messages.update(messageId, { downloadRequested: true })
+    }
     const state = this.receivers.get(transferId) ?? {
       chatId: msg.chatId,
       messageId,

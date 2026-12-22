@@ -73,6 +73,31 @@ export class WebRtcTransport {
     void this.initiate(peerPk)
   }
 
+  // Carry early candidates inside the SDP so losing an individual relay
+  // event cannot strand the connection. Continue trickling slow STUN/TURN results.
+  private async gatherCandidates(peerPk: string, peer: Peer): Promise<void> {
+    const { pc, session } = peer
+    if (pc.iceGatheringState === 'new' || pc.iceGatheringState === 'gathering') {
+      await new Promise<void>((resolve) => {
+        const finish = () => {
+          clearTimeout(timer)
+          pc.removeEventListener('icegatheringstatechange', changed)
+          resolve()
+        }
+        const changed = () => {
+          if (pc.iceGatheringState === 'complete') finish()
+        }
+        const timer = setTimeout(finish, 850)
+        pc.addEventListener('icegatheringstatechange', changed)
+      })
+    }
+    pc.onicecandidate = (e) => {
+      if (e.candidate && this.peers.get(peerPk) === peer) {
+        void this.signal(peerPk, { step: 'ice', candidate: e.candidate.toJSON(), session })
+      }
+    }
+  }
+
   /** Either side can make the first offer, even when only one opens the chat. */
   async initiate(peerPk: string): Promise<void> {
     if (this.stopped || this.peers.has(peerPk) || typeof RTCPeerConnection === 'undefined') return
@@ -81,6 +106,7 @@ export class WebRtcTransport {
       peer = this.createPeer(peerPk, true, newId())
       this.wireChannel(peerPk, peer, peer.pc.createDataChannel(CHANNEL_LABEL, { ordered: true }))
       await peer.pc.setLocalDescription(await peer.pc.createOffer())
+      await this.gatherCandidates(peerPk, peer)
       if (this.peers.get(peerPk) !== peer) return
       const result = await this.signal(peerPk, { step: 'offer', sdp: peer.pc.localDescription?.sdp, session: peer.session })
       if (!result.ok && this.peers.get(peerPk) === peer && !peer.open) this.dropPeer(peerPk)
@@ -98,11 +124,6 @@ export class WebRtcTransport {
       }, ATTEMPT_TIMEOUT_MS),
     }
     this.peers.set(peerPk, peer)
-    pc.onicecandidate = (e) => {
-      if (e.candidate && this.peers.get(peerPk) === peer) {
-        void this.signal(peerPk, { step: 'ice', candidate: e.candidate.toJSON(), session })
-      }
-    }
     pc.onconnectionstatechange = () => {
       if (this.peers.get(peerPk) !== peer) return
       const state = pc.connectionState
@@ -229,6 +250,7 @@ export class WebRtcTransport {
       await peer.pc.setRemoteDescription({ type: 'offer', sdp: sig.sdp })
       await this.flushCandidates(pk, peer)
       await peer.pc.setLocalDescription(await peer.pc.createAnswer())
+      await this.gatherCandidates(pk, peer)
       if (this.peers.get(pk) === peer) {
         void this.signal(pk, { step: 'answer', sdp: peer.pc.localDescription?.sdp, session: peer.session })
       }

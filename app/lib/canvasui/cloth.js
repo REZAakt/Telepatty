@@ -147,6 +147,7 @@ ${SURFACE}
 uniform vec2 uCell;
 uniform vec2 uCenter;
 uniform float uFocal;
+uniform float uFlutter;
 uniform vec2 uOut;
 uniform float uBleed;
 uniform sampler2D uBroad;
@@ -162,8 +163,12 @@ void main () {
   vBroad = surface(uBroad, aGrid).xyz;
   float k = uFocal / max(uFocal - p.z, 1.0);
   vec2 screen = uCenter + (p.xy - uCenter) * k + vec2(uBleed);
-  vec2 ndc = screen / uOut * 2.0 - 1.0;
   vRest = aGrid * uCell;
+  // Keep the pinned seam still while the loose hem ripples with the wind.
+  vec2 uv = vRest / (2.0 * uCenter);
+  float wave = sin(uv.x * 6.28318 - uFlutter) + 0.35 * sin(uv.x * 12.56636 - uFlutter * 1.4);
+  screen.y -= uv.y * uv.y * (7.0 + 7.0 * wave);
+  vec2 ndc = screen / uOut * 2.0 - 1.0;
   vWorld = p;
   vNormal = n.xyz;
   vCavity = n.w;
@@ -258,8 +263,8 @@ void main () {
   vec3 p = surface(uPos, aGrid).xyz;
   float lift = max(p.z, 0.0);
   vec2 screen = p.xy + uShift * (lift + 6.0) + vec2(uBleed);
-  vec2 ndc = screen / uOut * 2.0 - 1.0;
   vRest = aGrid * uCell;
+  vec2 ndc = screen / uOut * 2.0 - 1.0;
   vLift = lift;
   gl_Position = vec4(ndc.x, -ndc.y, 0.0, 1.0);
 }`;
@@ -1513,6 +1518,7 @@ function initializeCloth(elements, options) {
         gl.uniform1i(u.uBroad, 3);
         gl.uniform2f(u.uCenter, width / 2, height / 2);
         gl.uniform1f(u.uFocal, focal());
+        gl.uniform1f(u.uFlutter, windTime * 1.65);
         gl.uniform2f(u.uSize, width, height);
         gl.uniform1f(u.uMaxX, contentMaxX);
         gl.uniform3f(u.uBacking, backingRgb[0], backingRgb[1], backingRgb[2]);
@@ -1588,10 +1594,12 @@ function initializeCloth(elements, options) {
     let themeTimer = 0;
     function onThemeShift() {
         syncBacking();
+        capture();
         start();
         window.clearTimeout(themeTimer);
         themeTimer = window.setTimeout(() => {
             syncBacking();
+            capture();
             start();
         }, 300);
     }

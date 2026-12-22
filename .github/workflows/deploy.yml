@@ -56,6 +56,7 @@ jobs:
         run: pnpm run generate
         env:
           TELEPATTY_BASE_URL: /
+          NUXT_PUBLIC_GIPHY_API_KEY: ${{ secrets.NUXT_PUBLIC_GIPHY_API_KEY || vars.NUXT_PUBLIC_GIPHY_API_KEY }}
           TELEPATTY_PUSH_URL: ${{ vars.TELEPATTY_PUSH_URL }}
           TELEPATTY_PUSH_KEY: ${{ vars.TELEPATTY_PUSH_KEY }}
 

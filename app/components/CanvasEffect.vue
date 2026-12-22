@@ -12,18 +12,13 @@ let controller: AbortController | undefined
 
 function paint(context: CanvasRenderingContext2D, canvas: HTMLCanvasElement) {
   const { width, height } = canvas
-  const gradient = context.createLinearGradient(0, 0, width, 0)
-  gradient.addColorStop(0, '#126e83')
-  gradient.addColorStop(.28, '#38d4ca')
-  gradient.addColorStop(.6, '#3774ce')
-  gradient.addColorStop(1, '#6746be')
-  context.fillStyle = gradient
+  context.fillStyle = getComputedStyle(canvas).color
   context.fillRect(0, 0, width, height)
   const folds = context.createLinearGradient(0, height, width, 0)
   for (let fold = 0; fold < 5; fold++) {
-    folds.addColorStop((fold + .08) / 5, '#000d3966')
-    folds.addColorStop((fold + .41) / 5, '#04183c11')
-    folds.addColorStop((fold + .76) / 5, '#ddffff66')
+    folds.addColorStop((fold + .08) / 5, '#0007')
+    folds.addColorStop((fold + .41) / 5, '#0003')
+    folds.addColorStop((fold + .76) / 5, '#0000')
   }
   context.fillStyle = folds
   context.fillRect(0, 0, width, height)
@@ -70,7 +65,7 @@ async function mountEffect() {
       const { createCloth } = await import('../lib/canvasui/cloth.js')
       if (disposed) return
       instance = createCloth(elements, {
-        pin: 'top', wind: 1.25, brush: .9, drag: false, weave: .8, speed: 1.25, shadow: .15,
+        pin: 'top', wind: 1.15, cornerRadius: 7, perspective: 2800, brush: .9, drag: false, weave: .8, speed: 1.25, shadow: 0,
       })
       break
     }
@@ -124,8 +119,8 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .texture { visibility: hidden; }
 .liquidObject { position: relative; flex: none; height: 6rem; }
 .liquidObject canvas { pointer-events: auto; animation: float-bubble 4.5s ease-in-out infinite; }
-.cloth { opacity: .85; }
-.cloth canvas:not(.texture) { animation: flutter 5s ease-in-out infinite alternate; }
+.cloth { color: color-mix(in srgb, var(--tp-accent) 46%, black); }
+.cloth:not(.fallback) { overflow: clip; overflow-clip-margin: 11px; }
 .droplets { opacity: .55; }
 .flameWrap { overflow: visible; z-index: -1; }
 .flameWrap canvas:not(.texture) {
@@ -153,14 +148,14 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 }
 .blaze:dir(rtl) { mask-image: linear-gradient(to left, black var(--read), #000b calc(var(--read) + 12%)); }
 .fallback canvas { visibility: hidden; }
-.cloth::before, .blaze.fallback::before {
+.cloth.fallback::before, .blaze.fallback::before {
   content: '';
   position: absolute;
   inset: 0;
 }
-.cloth::before {
-  inset: -20%;
-  background: repeating-linear-gradient(115deg, #144565, #39c4cb 11%, #4163ba 20%, #144565 27%);
+.cloth.fallback::before {
+  clip-path: ellipse(125% 94% at 60% 0);
+  background: repeating-linear-gradient(115deg, #0007, transparent 12%, #0007 22%), currentColor;
   animation: flutter 4s ease-in-out infinite alternate;
 }
 .blaze.fallback::before {

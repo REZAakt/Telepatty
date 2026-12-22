@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto'
 import { describe, expect, it, vi } from 'vitest'
 import type { ChatMessageRow } from '~~/core/db'
 import { TelepattyDb } from '~~/core/db'
+import { encodeChunkFrame } from '~~/core/file-transfer'
 import { FakeClock } from '~~/core/clock'
 import { putMessage } from '~~/core/chat-store'
 import { onBus, resetBus } from '~~/core/bus'
@@ -19,8 +20,9 @@ import { FileTransferManager, type OutboxMessageLike } from './file-transfer-man
  * does) and asserts that the blob is already readable when the file message is
  * announced.
  */
-async function harness() {
+async function harness(direct = true, autoImages = true) {
   const sendEnvelope = vi.fn(async (_env: import('~~/core/protocol').Envelope) => true)
+  let receiveFrame!: (peer: string, raw: string) => void
   let channelChanged!: (peer: string, open: boolean) => void
   const db = new TelepattyDb('ft-' + Math.random().toString(36).slice(2))
   await db.open()
@@ -35,18 +37,20 @@ async function harness() {
     onBus('file-stored', () => events.push('file-stored')),
     onBus('file-failed', () => events.push('file-failed')),
   ]
+  const checkPeer = vi.fn()
   const manager = new FileTransferManager({
     db,
     clock: new FakeClock(),
     lamport: { last: 0 },
     myPk: () => 'me',
     send: sendEnvelope,
-    isDirect: () => true,
+    checkPeer,
+    isDirect: () => direct,
     rawSend: () => true,
     onChannelOpen: (callback) => { channelChanged = callback },
     onBufferLow: () => undefined,
-    onRawFrame: () => undefined,
-    autoDownloadImages: () => true,
+    onRawFrame: (callback) => { receiveFrame = callback },
+    autoDownloadImages: () => autoImages,
     isFriend: () => true,
   })
   /** mirrors the outbox wiring in `messenger.ts`: `enqueue` persists the row */
@@ -72,10 +76,17 @@ async function harness() {
   }
   const dispose = () => {
     for (const off of offs) off()
+    manager.stop()
     db.close()
     resetBus()
   }
-  return { db, events, announced, send, dispose, manager, sendEnvelope, channelChanged }
+  return {
+    db, events, announced, send, dispose, manager, sendEnvelope, checkPeer, receiveFrame,
+    channelChanged(pk: string, open: boolean) {
+      direct = open
+      channelChanged(pk, open)
+    },
+  }
 }
 
 it('reissues a delayed download on reconnect using the stored transfer ID', async () => {
@@ -134,4 +145,65 @@ describe('file messages are announced only once their bytes are stored', () => {
     expect(rows[0]?.fileId).toBe(rows[0]?.id)
     h.dispose()
   })
+})
+
+it('starts a direct connection for a GIF even with image auto-download disabled', async () => {
+  const h = await harness(false, false)
+  try {
+    const { id } = await h.send('image/gif')
+    const file = (await h.db.messages.get(id))!.fileMeta!
+    await h.manager.onIncomingFileMessage({
+      v: 1, id: 'incoming', from: 'peer', to: 'me', type: 'chat', ts: 0, lamport: 1, file,
+    })
+    expect(h.checkPeer).toHaveBeenCalledWith('peer')
+    expect(h.sendEnvelope).not.toHaveBeenCalled()
+    h.channelChanged('peer', true)
+    expect(h.sendEnvelope).toHaveBeenCalledWith(expect.objectContaining({
+      fileAck: { transferId: file.transferId, accept: true, resumeFrom: -1 },
+    }))
+  } finally {
+    h.dispose()
+  }
+})
+
+it('retries a disconnected voice download and reports timeout instead of waiting forever', async () => {
+  const h = await harness(false)
+  try {
+    const { id } = await h.send('audio/webm')
+    await h.db.messages.update(id, { direction: 'in', fileId: undefined })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await h.manager.requestDownload(id)
+    await vi.advanceTimersByTimeAsync(61_000)
+    expect(h.checkPeer).toHaveBeenCalledTimes(3)
+    expect(h.events).toContain('file-failed')
+    expect(h.sendEnvelope).not.toHaveBeenCalled()
+    h.channelChanged('peer', true)
+    expect(h.sendEnvelope).toHaveBeenCalledTimes(1)
+  } finally {
+    vi.useRealTimers()
+    h.dispose()
+  }
+})
+
+it('resumes from the last contiguous chunk when the channel drops mid-download', async () => {
+  const h = await harness()
+  try {
+    const { id } = await h.send('audio/webm')
+    const meta = (await h.db.messages.get(id))!.fileMeta!
+    const file = { ...meta, size: meta.chunkSize * 32, transferId: 'incoming' }
+    await h.manager.onIncomingFileMessage({
+      v: 1, id: 'incoming', from: 'peer', to: 'me', type: 'chat', ts: 0, lamport: 1, file,
+    })
+    for (let i = 0; i < 8; i++) {
+      h.receiveFrame('peer', encodeChunkFrame(file.transferId, i, new Uint8Array(file.chunkSize)))
+    }
+    h.channelChanged('peer', false)
+    expect(h.checkPeer).toHaveBeenCalledWith('peer')
+    h.channelChanged('peer', true)
+    expect(h.sendEnvelope).toHaveBeenLastCalledWith(expect.objectContaining({
+      fileAck: { transferId: file.transferId, accept: true, resumeFrom: 7 },
+    }))
+  } finally {
+    h.dispose()
+  }
 })

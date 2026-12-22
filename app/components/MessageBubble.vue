@@ -34,7 +34,7 @@ const side = computed(() => bubbleSideClasses(mine.value))
 
 const kind = computed(() => props.msg.kind ?? 'text')
 const giphyId = computed(() => kind.value === 'text' && props.msg.body.startsWith('https://') ? giphyIdFromLink(props.msg.body) : undefined)
-const playing = ref<string>()
+const failedPreview = ref<string>()
 const fileMeta = computed(() => props.msg.fileMeta)
 const isGif = computed(() => fileMeta.value?.mime === 'image/gif')
 const gif = computed(() => isGif.value ? gifDetails(props.msg.body, fileMeta.value?.gifCredit) : null)
@@ -269,12 +269,12 @@ const replyIconSide = computed(() => (mine.value ? 'end-0' : 'start-0'))
           </div>
 
           <div v-if="giphyId" class="flex flex-col items-start gap-1">
-            <iframe v-if="playing === giphyId" :src="'https://giphy.com/embed/' + giphyId"
+            <img v-if="failedPreview !== giphyId" :src="'https://media.giphy.com/media/' + giphyId + '/giphy.gif'"
+              class="w-56 max-w-full rounded-lg" alt="GIPHY" loading="lazy" referrerpolicy="no-referrer"
+              @error="failedPreview = giphyId" />
+            <iframe v-else :src="'https://giphy.com/embed/' + giphyId"
               title="GIPHY" class="w-56 max-w-full aspect-square rounded-lg border-0" referrerpolicy="no-referrer"
               sandbox="allow-scripts allow-same-origin" loading="lazy" />
-            <button v-else class="tp-press flex items-center gap-2 py-2 font-medium" type="button" @click.stop="playing = giphyId">
-              <UIcon name="i-lucide-play-circle" class="size-5" />{{ t('picker.play') }}
-            </button>
             <a :href="'https://giphy.com/gifs/' + giphyId" class="text-xs underline" target="_blank" rel="noopener noreferrer" @click.stop>GIPHY ↗</a>
           </div>
           <p v-else-if="msg.body && kind === 'text'" class="whitespace-pre-wrap break-words text-(--tp-font-size)">{{ msg.body }}</p>

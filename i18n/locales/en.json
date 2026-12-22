@@ -520,6 +520,7 @@
     "sendOriginal": "Send original",
     "originalNote": "The original file is sent as-is; metadata (EXIF/GPS) may remain in it.",
     "reencodeNote": "Photos are resized and re-encoded (max 1600 px) — that removes EXIF/GPS metadata.",
+    "connectionTimeout": "Both people must be online. If the connection still fails, check TURN in Connection settings.",
     "waitingDirect": "waiting for a direct connection",
     "failed": "transfer failed",
     "disabledTitle": "File transfer unavailable",

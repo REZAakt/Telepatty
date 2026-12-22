@@ -136,6 +136,18 @@ const grouped = computed(() => {
   return out
 })
 
+function restoreDownloads(rows: ChatMessageRow[]) {
+  const files = getMessenger()?.files
+  if (!files) return
+  for (const row of rows) {
+    if (row.direction !== 'in' || row.fileId || !row.fileMeta) continue
+    const mime = row.fileMeta.mime
+    if (row.downloadRequested || mime === 'image/gif' || (settings.autoDownloadImages && mime.startsWith('image/'))) {
+      void files.requestDownload(row.id, true)
+    }
+  }
+}
+
 async function loadInitial(): Promise<void> {
   loadingInitial.value = true
   loadFailed.value = false
@@ -155,6 +167,7 @@ async function loadInitial(): Promise<void> {
   const byId = new Map(page.rows.map((row) => [row.id, row]))
   for (const row of messages.value) byId.set(row.id, row)
   messages.value = markRaw([...byId.values()].sort(compareMessages))
+  restoreDownloads(page.rows)
   hasMore.value = page.hasMore
   cursor.value = page.cursor
   firstUnreadId.value = unreadBeforeOpen
@@ -178,6 +191,7 @@ async function loadOlder(): Promise<void> {
   try {
     const page = await pageMessages(getDb(), chatId.value, { limit: PAGE_SIZE, beforeLamport: cursor.value })
     messages.value = markRaw([...page.rows, ...messages.value].sort(compareMessages).slice(-240))
+    restoreDownloads(page.rows)
     hasMore.value = page.hasMore
     cursor.value = page.cursor
     await nextTick()
@@ -629,6 +643,9 @@ const clearHistory = async () => {
 }
 
 const directConnected = computed(() => ui.directPeers.includes(chatId.value))
+watch(directConnected, (open) => {
+  if (open) restoreDownloads(messages.value)
+})
 const presenceNow = ref(Date.now())
 const checkingSince = ref(0)
 const peerOnline = computed(() => directConnected.value || (ui.peerOnlineUntil[chatId.value] ?? 0) > presenceNow.value)
@@ -667,7 +684,6 @@ const transferOf = (m: ChatMessageRow) => transfers.value[m.id]
 const onDownload = (m: ChatMessageRow) => {
   const messenger = getMessenger()
   if (!directConnected.value) {
-    messenger?.webrtc?.checkPeer(m.chatId)
     transfers.value[m.id] = { progress: 0, state: 'waiting' }
   }
   void messenger?.requestFileDownload(m.id)
@@ -725,7 +741,7 @@ onMounted(() => {
     onBus('file-failed', (p: { chatId: string; messageId: string; reason: string }) => {
       if (p.chatId !== chatId.value) return
       transfers.value = { ...transfers.value, [p.messageId]: { progress: 0, state: 'failed' } }
-      toast.add({ title: t('files.failed'), description: p.reason, color: 'error' })
+      toast.add({ title: t('files.failed'), description: p.reason === 'connection-timeout' ? t('files.connectionTimeout') : p.reason, color: 'error' })
     }),
   )
   void loadInitial()

@@ -96,6 +96,8 @@ export interface ChatMessageRow {
   kind?: MessageKind
   /** files-table row holding the blob (set once transferred) */
   fileId?: string
+  /** Resume a user-requested download when the conversation is reopened. */
+  downloadRequested?: boolean
   /** file metadata header for file messages (no blob here, that lives in files) */
   fileMeta?: import('./protocol').FileMeta
   ts: number

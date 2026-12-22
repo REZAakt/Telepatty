@@ -147,6 +147,7 @@ export class Messenger {
       lamport: this.lamport,
       myPk: () => id.pk,
       send: (env) => self.sendRaw(env),
+      checkPeer: (pk) => self.webrtc?.checkPeer(pk),
       isDirect: (pk) => self.webrtc?.connected(pk) ?? false,
       bufferedAmount: (pk) => self.webrtc?.bufferedAmount(pk) ?? Infinity,
       rawSend: (pk, raw) => self.webrtc?.sendRaw(pk, raw) ?? false,
@@ -200,6 +201,7 @@ export class Messenger {
 
   stop(): void {
     this.startupVersion++
+    this.files?.stop()
     this.router.stopAll()
     useUiStoreSafe().clearPeerPresence()
     if (this.purgeTimer) clearInterval(this.purgeTimer)
@@ -216,6 +218,7 @@ export class Messenger {
 
   async reconnect(): Promise<void> {
     this.nostr?.reconnect()
+    this.files?.reconnect()
     // a reconnect is the moment to retry everything that was waiting on it:
     // queued chat messages AND friend requests, which have no outbox of their own
     void this.outbox?.process()
