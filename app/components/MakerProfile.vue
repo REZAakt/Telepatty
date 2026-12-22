@@ -21,9 +21,7 @@ const links = [
     </header>
     <div class="space-y-3 px-1 text-sm leading-7">
       <p>{{ t('settings.maker.intro') }}</p>
-      <h3 class="text-base font-bold">{{ t('settings.maker.story') }}</h3>
       <p>{{ t('settings.maker.bio') }}</p>
-      <p>{{ t('settings.maker.design') }}</p>
     </div>
     <section>
       <h3 class="px-1 mb-2 font-bold">{{ t('settings.maker.contact') }}</h3>

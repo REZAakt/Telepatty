@@ -666,7 +666,6 @@ usePageTitle(sectionTitle)
         <p>{{ t('settings.about.version') }}: <span dir="ltr">{{ appVersion }}</span></p>
       </div>
       <p class="text-sm leading-7">{{ t('settings.maker.app') }}</p>
-      <MakerCard />
     </div>
 
     <MakerProfile v-else-if="section === 'maker'" />
