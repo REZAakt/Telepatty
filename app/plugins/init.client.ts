@@ -34,7 +34,13 @@ export default defineNuxtPlugin(async () => {
   // apply the stored appearance BEFORE the app renders (no theme flash, and
   // "reduce motion"/bubble style/colors take effect from the first frame).
   try {
-    useTheme().apply()
+    const theme = useTheme()
+    const mode = useColorMode()
+    theme.apply()
+    // Keep inline surface colors in sync when the OS switches mid-session.
+    watch(() => mode.value, () => {
+      if (settings.appearance.colorMode === 'system') theme.apply()
+    })
   } catch {
     /* never block boot on theming */
   }

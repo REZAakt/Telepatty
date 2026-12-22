@@ -1,5 +1,25 @@
 <script setup lang="ts">
-const { t } = useI18n()
+import { dailyProfileLine } from '~~/core/profile-lines'
+
+const { t, locale } = useI18n()
+const today = ref(new Date())
+const greeting = computed(() => dailyProfileLine(locale.value, today.value))
+let midnight: ReturnType<typeof setTimeout>
+function refreshDay() {
+  clearTimeout(midnight)
+  const now = new Date()
+  today.value = now
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+  midnight = setTimeout(refreshDay, tomorrow.getTime() - now.getTime())
+}
+onMounted(() => {
+  refreshDay()
+  document.addEventListener('visibilitychange', refreshDay)
+})
+onBeforeUnmount(() => {
+  clearTimeout(midnight)
+  document.removeEventListener('visibilitychange', refreshDay)
+})
 const ui = useUiStore()
 const identity = useIdentityStore()
 const effectEnabled = useVisualEffects()
@@ -42,7 +62,7 @@ usePageTitle(() => t('settings.title'))
         <Avatar class="relative" :pk="identity.pk" :name="identity.displayName" :size="56" />
         <div class="relative min-w-0 flex-1">
           <p class="font-semibold truncate">{{ identity.displayName || 'Telepatty' }}</p>
-          <p class="tp-mono text-xs truncate" :class="showCloth ? 'text-white/90' : 'text-dimmed'" dir="ltr">{{ identity.pk.slice(0, 24) }}…</p>
+          <p class="text-sm leading-5 mt-1 text-pretty" :class="showCloth ? 'text-white/90' : 'text-dimmed'" dir="auto">{{ greeting }}</p>
         </div>
       </div>
 
@@ -66,6 +86,7 @@ usePageTitle(() => t('settings.title'))
           <NavBadge v-if="s.key === 'install' && ui.hasUpdate" :count="1" :title="t('notifications.updateReady')" />
         </UButton>
       </div>
+      <MakerCard class="mt-3" />
     </div>
   </div>
 </template>

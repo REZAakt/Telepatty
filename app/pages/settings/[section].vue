@@ -8,7 +8,6 @@ import { rebuildConversationSummaries } from '~~/core/chat-store'
 import type { AppLocale } from '~~/core/prefs'
 
 const route = useRoute()
-const router = useRouter()
 const identity = useIdentityStore()
 const settings = useSettingsStore()
 const contactsStore = useContactsStore()
@@ -290,7 +289,6 @@ const doInstall = async () => {
 const nsec = computed(() => (identity.skHex ? nsecEncode(hexToBytes(identity.skHex)) : ''))
 const showNsec = ref(false)
 
-const goBack = () => void router.replace('/settings')
 
 const copyTheme = async () => {
   await navigator.clipboard?.writeText(theme.exportTheme()).catch(() => {})
@@ -314,8 +312,8 @@ usePageTitle(sectionTitle)
 <template>
   <div class="flex-1 overflow-y-auto overscroll-contain">
     <div class="max-w-2xl w-full mx-auto p-3 flex flex-col gap-4">
-      <div class="flex items-center gap-2 sticky top-0 z-10 bg-(--tp-bg) py-1 -my-1">
-        <UButton icon="i-lucide-arrow-left" variant="ghost" size="sm" :aria-label="t('nav.back')" class="rtl:rotate-180" @click="goBack" />
+      <div class="flex items-center gap-3 sticky top-0 z-10 bg-(--tp-bg) py-1 -my-1">
+        <BackLink to="/settings" replace :label="t('nav.back')" />
         <h1 class="text-lg font-bold truncate">{{ t(`settings.sections.${section}`) }}</h1>
       </div>
 
@@ -667,20 +665,11 @@ usePageTitle(sectionTitle)
       <div class="tp-panel p-3 tp-mono text-xs flex flex-col gap-1">
         <p>{{ t('settings.about.version') }}: <span dir="ltr">{{ appVersion }}</span></p>
       </div>
-      <a
-        href="https://rezaakbarpour.ir"
-        target="_blank"
-        rel="noopener"
-        class="tp-panel p-3 flex items-center gap-3 group"
-      >
-        <UIcon name="i-lucide-globe" class="text-xl text-(--tp-accent) shrink-0" />
-        <span class="flex-1 min-w-0">
-          <span class="block text-sm">{{ t('settings.about.site') }}</span>
-          <span class="block text-xs text-dimmed" dir="ltr">rezaakbarpour.ir</span>
-        </span>
-        <UIcon name="i-lucide-external-link" class="text-dimmed group-hover:text-(--tp-accent) transition-colors rtl:-scale-x-100" />
-      </a>
+      <p class="text-sm leading-7">{{ t('settings.maker.app') }}</p>
+      <MakerCard />
     </div>
+
+    <MakerProfile v-else-if="section === 'maker'" />
 
     <!-- DANGER -->
     <div v-else-if="section === 'danger'" class="flex flex-col gap-3">

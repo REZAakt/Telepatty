@@ -114,6 +114,7 @@ function resolveOptions(defaults, options) {
 }
 const DEFAULTS = {
     layer: "page",
+    flames: false,
     height: 0.8,
     intensity: 0.8,
     colors: [],
@@ -206,6 +207,7 @@ uniform float uTime;
 uniform float uRise;
 uniform float uScale;
 uniform float uGlow;
+uniform bool uFlames;
 uniform float uSmoke;
 uniform float uTurbulence;
 uniform float uSeed;
@@ -252,8 +254,19 @@ void main () {
   }
 
   float heat = (base * 0.8 + spill) * uGlow + smoke;
+  if (uFlames) {
+    // Stretch the rising noise vertically and curl the tips of each flame.
+    vec2 flow = pos / vec2(48.0, 112.0) + seed;
+    flow.y -= uTime * 1.35;
+    flow.x += (fbm3(flow * 0.85) - 0.5) * (1.0 + h * 3.0);
+    float fuel = fbm(flow) + 0.18 * hot - h * 0.95;
+    heat += smoothstep(0.06, 0.5, fuel) * (0.6 + 2.6 * max(fuel, 0.0));
+  }
   heat *= 1.0 - smoothstep(0.8, 1.2, h);
   vec3 tone = hue(0.27 + 0.36 * clamp(heat * 1.1, 0.0, 1.0));
+  if (uFlames) {
+    tone = mix(vec3(1.0, 0.065, 0.005), vec3(1.0, 0.48, 0.045), smoothstep(0.3, 3.0, heat));
+  }
   outColor = vec4(tone * heat * 0.75 * uGain, 1.0);
 }`;
 const STIR_FRAG = `#version 300 es
@@ -1010,6 +1023,7 @@ function initializeBlaze(elements, options) {
         gl.uniform1f(u.uTime, elapsed);
         gl.uniform1f(u.uRise, riseSpeed());
         gl.uniform1f(u.uScale, scale());
+        gl.uniform1i(u.uFlames, config.flames ? 1 : 0);
         gl.uniform1f(u.uGlow, clamp(config.glow, 0, 1));
         gl.uniform1f(u.uSmoke, clamp(config.smoke, 0, 1));
         gl.uniform1f(u.uTurbulence, clamp(config.turbulence, 0, 1));

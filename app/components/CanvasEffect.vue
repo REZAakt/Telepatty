@@ -2,7 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import type { VisualEffect } from '~~/core/theme'
 
-const props = defineProps<{ name: Exclude<VisualEffect, 'ripple' | 'particleScroll'> }>()
+const props = defineProps<{ name: Exclude<VisualEffect, 'ripple' | 'particleScroll'>; rising?: boolean }>()
 const output = ref<HTMLCanvasElement>()
 const source = ref<HTMLCanvasElement>()
 const fallback = ref(true)
@@ -56,7 +56,9 @@ async function mountEffect() {
     case 'blaze': {
       const { createBlaze } = await import('../lib/canvasui/blaze.js')
       if (disposed) return
-      instance = createBlaze({ output: canvas }, {
+      instance = createBlaze({ output: canvas }, props.rising ? {
+        flames: true, height: 1, intensity: 1, glow: .85, smoke: .3, sparks: 1, speed: 1.45, scale: .45,
+      } : {
         height: .72, intensity: .65, smoke: .12, glow: .4, sparks: .45, speed: .65,
       })
       break
@@ -101,7 +103,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div aria-hidden="true" class="tp-effect" :class="[name, { fallback }]">
+  <div aria-hidden="true" class="tp-effect" :class="[name, { fallback, rising }]">
     <canvas ref="source" class="texture" />
     <canvas ref="output" />
   </div>
@@ -147,6 +149,15 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   mask-image: linear-gradient(to right, black var(--read), #000b calc(var(--read) + 12%));
 }
 .blaze:dir(rtl) { mask-image: linear-gradient(to left, black var(--read), #000b calc(var(--read) + 12%)); }
+.blaze.rising {
+  top: auto;
+  bottom: 0;
+  height: 100%;
+  transform: none;
+  opacity: 1;
+  border-radius: 0;
+  mask-image: linear-gradient(to top, black 5%, #0008 32%, #0006 55%, transparent);
+}
 .fallback canvas { visibility: hidden; }
 .cloth.fallback::before, .blaze.fallback::before {
   content: '';

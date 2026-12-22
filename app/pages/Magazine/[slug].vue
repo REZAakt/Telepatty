@@ -195,19 +195,21 @@ watch([rz.loading, article, alternate], ([isLoading, current, other]) => {
           :label="alternateLabel"
           class="w-fit"
         />
-        <NuxtLink to="/Magazine" class="text-sm text-muted underline w-fit">{{ t('Magazine.backToList') }}</NuxtLink>
+        <BackLink to="/Magazine" :label="t('Magazine.backToList')" />
       </section>
 
       <div v-else-if="article" class="flex gap-6 items-start">
         <article class="flex-1 min-w-0 max-w-3xl flex flex-col gap-4">
-          <!-- back -->
-          <NuxtLink
-            to="/Magazine"
-            class="tp-mono text-xs text-dimmed hover:text-(--tp-accent) inline-flex items-center gap-1 w-fit"
-          >
-            <UIcon name="i-lucide-arrow-left" class="rtl:rotate-180" />
-            {{ t("Magazine.backToList") }}
-          </NuxtLink>
+          <div class="sticky top-0.5 z-10 -my-1 flex items-center justify-between gap-2 bg-(--tp-bg) py-1">
+            <BackLink to="/Magazine" :label="t('Magazine.backToList')" />
+            <UButton
+              variant="ghost"
+              icon="i-lucide-share-2"
+              :label="t('Magazine.share')"
+              class="min-h-11"
+              @click="share"
+            />
+          </div>
 
           <!-- title first, then metadata -->
           <h1 class="text-2xl font-bold leading-tight" :lang="language" :dir="language === 'fa' ? 'rtl' : 'ltr'">{{ article.title }}</h1>
@@ -234,14 +236,6 @@ watch([rz.loading, article, alternate], ([isLoading, current, other]) => {
               :hreflang="alternate.language"
               class="text-primary underline underline-offset-2"
             >{{ alternateLabel }}</NuxtLink>
-            <UButton
-              size="xs"
-              variant="ghost"
-              icon="i-lucide-share-2"
-              :label="t('Magazine.share')"
-              class="ms-auto"
-              @click="share"
-            />
           </div>
 
           <!-- cover -->

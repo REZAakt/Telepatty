@@ -237,6 +237,7 @@ export default defineNuxtConfig({
         "lucide:smile",
         "lucide:globe",
         "lucide:external-link",
+        "lucide:mail",
         "lucide:mic",
         "lucide:mic-off",
         "lucide:unlink",

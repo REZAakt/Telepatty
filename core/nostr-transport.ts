@@ -1,5 +1,5 @@
-import { SimplePool } from 'nostr-tools'
-import type { SubCloser } from 'nostr-tools/abstract-pool'
+import { verifyEvent as verifyRelayEvent } from 'nostr-tools'
+import { AbstractSimplePool, type SubCloser } from 'nostr-tools/abstract-pool'
 import type { Event as NostrEvent, Filter } from 'nostr-tools'
 import { sealEnvelope, openWrap, verifyEvent } from './crypto'
 import type { Identity } from './crypto'
@@ -9,6 +9,25 @@ import type { Clock } from './clock'
 import type { ReceiveHandler, ReceiveMeta, SendResult, TransportId, TransportStatus } from './router'
 import { normalizeURL } from 'nostr-tools/utils'
 import { RELEASE_KIND, RELEASE_TAG, validPublisher } from './release.mjs'
+
+// nostr-tools queues subscription CLOSE in a promise, then closes the socket
+// synchronously during idle cleanup. Only that redundant frame can be skipped.
+export function relaySocket(Base: typeof WebSocket): typeof WebSocket {
+  return class extends Base {
+    override send(data: Parameters<WebSocket['send']>[0]) {
+      if (this.readyState >= Base.CLOSING && typeof data === 'string' && data.startsWith('["CLOSE",')) return
+      super.send(data)
+    }
+  }
+}
+
+function createRelayPool() {
+  return new AbstractSimplePool({
+    verifyEvent: verifyRelayEvent,
+    maxWaitForConnection: 3000,
+    websocketImplementation: typeof WebSocket === 'undefined' ? undefined : relaySocket(WebSocket),
+  })
+}
 
 /** Time to show "connecting" and minimum gap between automatic redials. */
 const CONNECT_WINDOW_MS = 12_000
@@ -69,7 +88,7 @@ export interface NostrTransportOptions {
  */
 export class NostrTransport {
   readonly id: TransportId = 'nostr'
-  private pool = new SimplePool()
+  private pool = createRelayPool()
 
   private listening = false
   private subs = new Map<string, SubCloser>()
@@ -304,7 +323,7 @@ export class NostrTransport {
     if (this.poll) clearTimeout(this.poll)
     this.poll = null
     this.pool.destroy()
-    this.pool = new SimplePool()
+    this.pool = createRelayPool()
     this.health = new Map()
     this.setStatus('disconnected')
   }

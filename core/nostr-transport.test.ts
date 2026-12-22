@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { SimplePool, type VerifiedEvent } from 'nostr-tools'
-import type { SubscribeManyParams } from 'nostr-tools/abstract-pool'
+import type { VerifiedEvent } from 'nostr-tools'
+import { AbstractSimplePool, type SubscribeManyParams } from 'nostr-tools/abstract-pool'
 import { FakeClock } from './clock'
 import { generateIdentity, sealEnvelope } from './crypto'
 import { PROTOCOL_VERSION } from './protocol'
-import { isLiveReceive, NostrTransport } from './nostr-transport'
+import { isLiveReceive, NostrTransport, relaySocket } from './nostr-transport'
 
 /**
  * Regression tests for "the app rings/toasts for messages that arrived hours
@@ -55,8 +55,8 @@ describe('relay recovery', () => {
     vi.useFakeTimers()
     const sockets = new Map<string, boolean>()
     const subscriptions: { url: string; callbacks: SubscribeManyParams; close: ReturnType<typeof vi.fn> }[] = []
-    vi.spyOn(SimplePool.prototype, 'listConnectionStatus').mockReturnValue(sockets)
-    vi.spyOn(SimplePool.prototype, 'subscribeMany').mockImplementation(([url], _filter, callbacks) => {
+    vi.spyOn(AbstractSimplePool.prototype, 'listConnectionStatus').mockReturnValue(sockets)
+    vi.spyOn(AbstractSimplePool.prototype, 'subscribeMany').mockImplementation(([url], _filter, callbacks) => {
       const close = vi.fn()
       subscriptions.push({ url: url!, callbacks, close })
       return { close }
@@ -132,4 +132,24 @@ describe('relay recovery', () => {
     expect(onReceive).toHaveBeenCalledWith(expect.objectContaining({ body: 'Stored message' }), { live: false })
     transport.stop()
   })
+})
+
+it('drops only stale subscription closes queued during socket shutdown', async () => {
+  const send = vi.fn()
+  class Socket {
+    static CLOSING = 2
+    readyState = 1
+    send(data: string) { send(data) }
+  }
+  const RelaySocket = relaySocket(Socket as unknown as typeof WebSocket)
+  const socket = new RelaySocket('wss://relay.example') as unknown as Socket
+  const close = '["CLOSE","sub"]'
+  socket.send(close)
+  const pending = Promise.resolve().then(() => socket.send(close))
+  socket.readyState = 2
+  await pending
+  socket.readyState = 3
+  socket.send(close)
+  socket.send('["EVENT",{}]')
+  expect(send.mock.calls).toEqual([[close], ['["EVENT",{}]']])
 })

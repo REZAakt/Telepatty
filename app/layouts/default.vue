@@ -216,8 +216,8 @@ watch(activeTab, (next, previous) => {
       />
       <NuxtLink
         to="/"
-        class="flex items-center gap-2 font-bold tracking-wide"
-        aria-label="Telepatty"
+        class="flex items-center gap-2 font-bold ltr:tracking-wide"
+        :aria-label="t('app.name')"
       >
         <img
           :src="appIcon"
@@ -226,7 +226,7 @@ watch(activeTab, (next, previous) => {
           height="24"
           class="size-6 shrink-0"
         />
-        <span :class="{ 'max-[380px]:text-xs': ui.hasUpdate || ui.updateState !== 'idle' }">Telepatty</span>
+        <span :class="{ 'max-[380px]:text-xs': ui.hasUpdate || ui.updateState !== 'idle' }">{{ t('app.name') }}</span>
       </NuxtLink>
       <UBadge v-if="!inAccountFlow" :color="connColor" variant="subtle" size="sm" class="tp-mono" role="status">
         {{ connLabel }}

@@ -318,7 +318,21 @@
   },
   "settings": {
     "title": "Settings",
+    "maker": {
+      "title": "Meet the maker",
+      "name": "Reza Akbarpour",
+      "role": "Software developer and digital experience designer",
+      "intro": "Hi, I’m Reza. I built Telepatty so you can start a conversation without giving out your phone number. I also love making the little details you find along the way, like the moving curtain behind your profile.",
+      "story": "From the workshop to the web",
+      "bio": "I started out building desktop software with .NET. I wrote software for industrial equipment, testers and quality control systems. These days I build web apps and dashboards with ASP.NET, Nuxt and Blazor.",
+      "design": "I grew up drawing and later explored industrial design. That habit still shapes how I work. When I build a feature, I like to see how many steps I can take out of someone’s day.",
+      "contact": "Get in touch",
+      "site": "Website and portfolio",
+      "email": "Email",
+      "app": "Telepatty is a messenger that works without a phone number or email. Messages are stored on your device and files travel over a direct connection between devices."
+    },
     "sections": {
+      "maker": "Meet the maker",
       "animations": "Animations",
       "appearance": "Appearance",
       "language": "Language",
