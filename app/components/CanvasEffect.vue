@@ -1,14 +1,13 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import type { VisualEffect } from '~~/core/theme'
 
 const props = defineProps<{ name: Exclude<VisualEffect, 'ripple' | 'particleScroll'>; rising?: boolean }>()
+const quality = useEffectQuality()
 const output = ref<HTMLCanvasElement>()
 const source = ref<HTMLCanvasElement>()
 const fallback = ref(true)
-let disposed = false
 let instance: { destroy(): void } | null = null
-let controller: AbortController | undefined
 
 function paint(context: CanvasRenderingContext2D, canvas: HTMLCanvasElement) {
   const { width, height } = canvas
@@ -24,14 +23,12 @@ function paint(context: CanvasRenderingContext2D, canvas: HTMLCanvasElement) {
   context.fillRect(0, 0, width, height)
 }
 
-async function mountEffect() {
+async function mountEffect(signal: AbortSignal) {
   const canvas = output.value
   const texture = source.value
   const host = canvas?.parentElement
   if (!canvas || !texture || !host) return
   const elements = { canvas, content: host, output: canvas, source: texture, paint }
-  controller = new AbortController()
-  const signal = controller.signal
   canvas.addEventListener('webglcontextlost', () => {
     instance?.destroy()
     instance = null
@@ -44,7 +41,7 @@ async function mountEffect() {
   switch (props.name) {
     case 'liquidObject': {
       const { createLiquidObject } = await import('../lib/canvasui/liquid-object.js')
-      if (disposed) return
+      if (signal.aborted) return
       instance = createLiquidObject(elements, {
         distortion: .75, aberration: .2, cursorForce: .72, splash: .48,
         ambient: .55, grain: .08, iridescence: .58, floatIntensity: 1.4,
@@ -55,7 +52,7 @@ async function mountEffect() {
     }
     case 'blaze': {
       const { createBlaze } = await import('../lib/canvasui/blaze.js')
-      if (disposed) return
+      if (signal.aborted) return
       instance = createBlaze({ output: canvas }, props.rising ? {
         flames: true, height: 1, intensity: 1, glow: .85, smoke: .3, sparks: 1, speed: 1.45, scale: .45,
       } : {
@@ -65,7 +62,7 @@ async function mountEffect() {
     }
     case 'cloth': {
       const { createCloth } = await import('../lib/canvasui/cloth.js')
-      if (disposed) return
+      if (signal.aborted) return
       instance = createCloth(elements, {
         pin: 'top', wind: 1.15, cornerRadius: 7, perspective: 2800, brush: .9, drag: false, weave: .8, speed: 1.25, shadow: 0,
       })
@@ -73,7 +70,7 @@ async function mountEffect() {
     }
     case 'droplets': {
       const { createDroplets } = await import('../lib/canvasui/droplets.js')
-      if (disposed) return
+      if (signal.aborted) return
       instance = createDroplets({ ...elements, content: host.parentElement ?? host }, {
         intensity: .42, speed: .55, staticDrops: .1, interactionStrength: .45, scale: .52,
       })
@@ -81,7 +78,7 @@ async function mountEffect() {
     }
     case 'flameWrap': {
       const { createFlameWrap } = await import('../lib/canvasui/flame-wrap.js')
-      if (disposed) return
+      if (signal.aborted) return
       instance = createFlameWrap(elements, {
         color: [.15, .74, 1], radius: parseFloat(getComputedStyle(host).borderTopLeftRadius) || 20,
         height: 44, spread: 8, intensity: .78, speed: .48, smoke: .28, rim: 1.5, melt: 1.5,
@@ -93,19 +90,28 @@ async function mountEffect() {
 }
 
 onMounted(() => {
-  void mountEffect().catch(() => { fallback.value = true })
-})
-onBeforeUnmount(() => {
-  disposed = true
-  controller?.abort()
-  instance?.destroy()
+  watch(quality, (level, _, cleanup) => {
+    if (level !== 'full') return
+    const controller = new AbortController()
+    void mountEffect(controller.signal).catch(() => {
+      if (!controller.signal.aborted) fallback.value = true
+    })
+    cleanup(() => {
+      controller.abort()
+      instance?.destroy()
+      instance = null
+      fallback.value = true
+    })
+  }, { immediate: true, flush: 'post' })
 })
 </script>
 
 <template>
   <div aria-hidden="true" class="tp-effect" :class="[name, { fallback, rising }]">
-    <canvas ref="source" class="texture" />
-    <canvas ref="output" />
+    <template v-if="quality === 'full'">
+      <canvas ref="source" class="texture" />
+      <canvas ref="output" />
+    </template>
   </div>
 </template>
 

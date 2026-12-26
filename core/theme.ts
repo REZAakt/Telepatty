@@ -43,6 +43,7 @@ export type VisualEffect = typeof visualEffects[number]
 
 export interface AppearanceSettings extends Record<VisualEffect, boolean> {
   effectsEnabled: boolean;
+  autoEffects: boolean;
   presetId: string;
   colorMode: "dark" | "light" | "system";
   primary: string;
@@ -70,6 +71,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   texture: true,
   reducedMotion: false,
   effectsEnabled: true,
+  autoEffects: true,
   flameWrap: true,
   liquidObject: true,
   blaze: true,

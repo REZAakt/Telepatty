@@ -389,6 +389,12 @@
       "texture": "Background texture",
       "reducedMotion": "Reduce motion",
       "effects": {
+        "mode": "Animation performance",
+        "auto": "Automatic",
+        "manual": "Manual",
+        "autoHint": "Selected effects get lighter or pause if the screen stutters. They return when performance improves.",
+        "manualHint": "Your selected effects run at full quality without automatic adjustments.",
+        "quality": { "full": "Current level · Full", "light": "Current level · Light", "off": "Current level · Temporarily paused" },
         "all": "All animations",
         "hint": "Turn everything off without losing your choices for each page.",
         "off": "All animations are off. Turn them back on to restore your choices.",

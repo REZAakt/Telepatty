@@ -35,7 +35,7 @@ html[data-skip-preview] [data-preview]{display:none}
 .tp-demo>div:last-child{gap:3px;padding:16px;box-shadow:0 15px 34px #0005;transform:translate(10%,10%) rotate(6deg)}
 .tp-demo i{background:currentColor;width:3px;border-radius:3px}
 .tp-demo time{font:11px monospace;opacity:.7;direction:ltr;margin-inline-start:6px}
-@media(prefers-reduced-motion:no-preference){.tp-demo{animation:tpDrift 6s ease-in-out infinite alternate}}
+@media(prefers-reduced-motion:no-preference){html:not(.tp-reduced-motion,.tp-effects-off) .tp-demo{animation:tpDrift 6s ease-in-out infinite alternate}}
 @keyframes tpDrift{to{transform:translateY(-10px) rotate(-1deg)}}
 .tp-home section,.tp-home footer{padding:3rem 0;border-top:1px solid var(--line)}
 .tp-home h2{font-size:clamp(24px,3vw,36px);font-weight:800;margin-bottom:1.3rem}

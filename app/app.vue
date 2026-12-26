@@ -14,6 +14,7 @@ const { dir } = useHtmlDir()
 // so they can never drift apart). Cold start is applied earlier and awaited by
 // plugins/init.client.ts.
 useAppLocale()
+useAdaptiveEffects()
 
 // Nuxt UI internals (popovers, toasts, selects) follow this locale — including
 // its `dir` — so they mirror together with the app.

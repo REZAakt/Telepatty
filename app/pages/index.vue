@@ -47,8 +47,8 @@ if (identity.exists) usePageTitle(() => t('chats.title'))
 .answer {top:88px;left:66px;border-radius:22px 22px 5px 22px;color:var(--tp-bg);background:linear-gradient(135deg,color-mix(in srgb,var(--a) 65%,white),var(--a));transform:rotate(4deg)}
 .chat-art>span {top:2px;right:15px;background:var(--tp-panel);color:var(--a);border:1px solid var(--edge);padding:13px;border-radius:50%;font-size:24px}
 @media(prefers-reduced-motion:no-preference) {
-  html:not(.tp-reduced-motion) .sample {animation:float-chat 4s ease-in-out infinite alternate}
-  html:not(.tp-reduced-motion) .answer {animation-delay:-3s}
+  html:not(.tp-reduced-motion,.tp-effects-off) .sample {animation:float-chat 4s ease-in-out infinite alternate}
+  html:not(.tp-reduced-motion,.tp-effects-off) .answer {animation-delay:-3s}
 }
 @keyframes float-chat {to{translate:0 -7px}}
 </style>

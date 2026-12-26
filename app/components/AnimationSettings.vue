@@ -3,6 +3,7 @@ import { visualEffects, type VisualEffect } from '~~/core/theme'
 
 const settings = useSettingsStore()
 const theme = useTheme()
+const quality = useEffectQuality()
 const { t } = useI18n()
 const appearance = computed(() => settings.appearance)
 const systemReduced = useMediaQuery('(prefers-reduced-motion: reduce)')
@@ -34,6 +35,20 @@ const labels = 'settings.appearance.effects'
     <p v-if="appearance.reducedMotion || systemReduced" role="status" class="text-sm text-muted px-2 leading-6">
       {{ t(labels + '.paused') }}
     </p>
+    <div v-if="appearance.effectsEnabled" class="tp-panel p-4">
+      <SettingsChoices :label="t(labels + '.mode')" :model-value="appearance.autoEffects ? 'auto' : 'manual'"
+        :items="[
+          { value: 'auto', label: t(labels + '.auto'), icon: 'i-lucide-sparkles' },
+          { value: 'manual', label: t(labels + '.manual'), icon: 'i-lucide-settings' },
+        ]" @update:model-value="theme.update({ autoEffects: $event === 'auto' })" />
+      <p class="text-xs text-muted leading-5 mt-3">
+        {{ t(labels + (appearance.autoEffects ? '.autoHint' : '.manualHint')) }}
+      </p>
+      <p v-if="appearance.autoEffects && !appearance.reducedMotion && !systemReduced"
+        class="text-sm font-semibold mt-2 text-(--tp-accent)" role="status">
+        {{ t(labels + '.quality.' + quality) }}
+      </p>
+    </div>
     <section aria-labelledby="motion-pages">
       <h2 id="motion-pages" class="px-2 mb-2 text-sm font-semibold text-muted">{{ t(labels + '.pages') }}</h2>
       <div class="tp-panel overflow-hidden divide-y divide-(--tp-border)">

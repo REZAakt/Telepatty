@@ -131,7 +131,7 @@ export function sanitizeAppearance(raw: unknown): AppearanceSettings | null {
   const fontSize = typeof r.fontSize === 'number' && Number.isFinite(r.fontSize) ? clamp(Math.round(r.fontSize), 12, 22) : null
   const radius = typeof r.radius === 'number' && Number.isFinite(r.radius) ? clamp(r.radius, 0, 1.5) : null
   const effects = { ...DEFAULT_APPEARANCE }
-  const keys = ['effectsEnabled', ...visualEffects] as const
+  const keys = ['effectsEnabled', 'autoEffects', ...visualEffects] as const
   for (const key of keys) {
     const value = r[key]
     if (isBool(value)) effects[key] = value

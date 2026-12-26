@@ -304,8 +304,8 @@ usePageTitle(() => t('friends.title'))
 .art > span {z-index:1;display:grid;place-items:center;border-radius:26px;background:linear-gradient(145deg,var(--soft),var(--tp-panel));width:78px;height:78px;color:var(--a);font-size:40px;transform:translateY(-14px) rotate(-14deg);border:1px solid var(--edge);box-shadow:0 12px 24px #0003}
 .art > span + span {margin-inline-start:-13px;transform:translateY(10px) rotate(12deg);background:linear-gradient(140deg,color-mix(in srgb,var(--a) 60%,white),var(--a));color:var(--tp-bg);box-shadow:0 12px 36px var(--glow)}
 @media(prefers-reduced-motion:no-preference) {
-  html:not(.tp-reduced-motion) .art > span {animation:drift 4s ease-in-out alternate infinite}
-  html:not(.tp-reduced-motion) .art > span + span {animation-delay:-3s}
+  html:not(.tp-reduced-motion,.tp-effects-off) .art > span {animation:drift 4s ease-in-out alternate infinite}
+  html:not(.tp-reduced-motion,.tp-effects-off) .art > span + span {animation-delay:-3s}
 }
 @keyframes drift {to{translate:0 -8px}}
 .people h1 {font-size:clamp(1.35rem,3vw,2rem);line-height:1.45;font-weight:800;letter-spacing:-.025em}

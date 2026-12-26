@@ -28,7 +28,7 @@ describe('settings store persistence', () => {
       notifMessages: false,
       jalali: true,
       sessionDays: 14,
-      appearance: { ...s1.appearance, fontSize: 17, colorMode: 'light', bubbleStyle: 'flat', effectsEnabled: false, droplets: false },
+      appearance: { ...s1.appearance, fontSize: 17, colorMode: 'light', bubbleStyle: 'flat', autoEffects: false, effectsEnabled: false, droplets: false },
     })
     await s1.persist() // update() fires it fire-and-forget; await for determinism
 
@@ -54,7 +54,7 @@ describe('settings store persistence', () => {
     expect(s2.notifMessages).toBe(false)
     expect(s2.sessionDays).toBe(14)
     expect(s2.appearance.fontSize).toBe(17)
-    expect(s2.appearance).toMatchObject({ effectsEnabled: false, droplets: false, blaze: true })
+    expect(s2.appearance).toMatchObject({ autoEffects: false, effectsEnabled: false, droplets: false, blaze: true })
     s2.update({ appearance: { ...s2.appearance, effectsEnabled: true } })
     expect(s2.appearance.droplets).toBe(false)
     expect(s2.appearance.colorMode).toBe('light')
