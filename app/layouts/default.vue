@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import {
-  CONNECTION_BADGE_COLOR,
   CONNECTION_LABEL_KEY,
   connectionState,
 } from "~~/core/connection";
@@ -15,7 +14,6 @@ const install = useInstall();
 const permissionPrompt = usePermissionPrompt();
 const router = useRouter();
 const appVersion = useRuntimeConfig().public.appVersion as string;
-const appIcon = useAppIcon();
 
 // Telegram-like sidebar: toggle + drag-resize, remembered across sessions
 const sidebarOpen = useLocalStorage("tp.sidebarOpen", true);
@@ -43,7 +41,6 @@ const connState = computed(() =>
   connectionState(ui.online, ui.transportStatus),
 );
 const connLabel = computed(() => t(CONNECTION_LABEL_KEY[connState.value]));
-const connColor = computed(() => CONNECTION_BADGE_COLOR[connState.value]);
 
 /**
  * Manual re-check, next to the chip. The transport already self-corrects
@@ -191,30 +188,18 @@ watch(activeTab, (next, previous) => {
     <!-- header -->
     <header
       v-if="!onboarding"
-      class="sticky top-0 z-30 tp-panel border-x-0 border-t-0 rounded-none flex items-center gap-1.5 px-2 sm:gap-2 sm:px-3 min-h-13 shrink-0 flex-wrap py-1"
+      class="app-header sticky top-0 z-30 flex items-center gap-1 sm:gap-2 px-3 sm:px-4 shrink-0 flex-wrap"
     >
       <button v-if="!inAccountFlow" type="button" class="panel-toggle hidden md:inline-flex"
         aria-controls="primary-sidebar" :aria-expanded="sidebarOpen"
         :aria-label="t('common.menu')" :title="t('common.menu')" @click="sidebarOpen = !sidebarOpen">
         <UIcon :name="sidebarOpen ? 'i-lucide-panel-left-close' : 'i-lucide-panel-left-open'" class="rtl:rotate-180" />
       </button>
-      <NuxtLink
-        to="/"
-        class="flex items-center gap-2 font-bold ltr:tracking-wide"
-        :aria-label="t('app.name')"
-      >
-        <img
-          :src="appIcon"
-          alt=""
-          width="24"
-          height="24"
-          class="size-6 shrink-0"
-        />
-        <span :class="{ 'max-[380px]:text-xs': ui.hasUpdate || ui.updateState !== 'idle' }">{{ t('app.name') }}</span>
-      </NuxtLink>
-      <UBadge v-if="!inAccountFlow" :color="connColor" variant="subtle" size="sm" class="tp-mono" role="status">
+      <SeasonalBrand :lang="settings.language" home="/" />
+      <div class="flex-1" />
+      <span v-if="!inAccountFlow" class="connection" :class="connState" role="status">
         {{ connLabel }}
-      </UBadge>
+      </span>
       <!-- manual re-check: only while the chip is NOT green (online needs no retry) -->
       <UButton
         v-if="!inAccountFlow && connState !== 'online'"
@@ -227,7 +212,6 @@ watch(activeTab, (next, previous) => {
         :title="t('common.check')"
         @click="refreshConnection"
       />
-      <div class="flex-1" />
       <NuxtLink v-if="chats.totalUnread && !inAccountFlow" to="/" :class="[inChat ? 'inline-flex' : 'hidden', sidebarOpen ? 'md:hidden' : 'md:inline-flex']" :aria-label="t('nav.chats')">
         <NavBadge :count="chats.totalUnread" />
       </NuxtLink>
@@ -240,16 +224,8 @@ watch(activeTab, (next, previous) => {
         @click="lockApp"
       />
       <UpdateAction compact />
-      <NuxtLink to="/settings" class="relative"
-        ><UButton
-          icon="i-lucide-settings"
-          variant="ghost"
-          size="sm"
-          :aria-label="t('nav.settings')"
-      />
-        <span v-if="ui.hasUpdate" class="absolute end-0 top-0 size-2 rounded-full bg-error" :aria-label="t('notifications.updateReady')" />
-      </NuxtLink>
     </header>
+    <LaunchBanner v-if="route.path === '/'" class="chat-launch" :lang="settings.language" />
 
     <div class="flex flex-1 min-h-0">
       <!-- desktop sidebar (collapsible + drag-resizable like Telegram) -->
@@ -320,7 +296,7 @@ watch(activeTab, (next, previous) => {
 
     <ClientOnly>
       <InstallBanner v-if="!inAccountFlow && install.shouldShowBanner.value" />
-      <NotificationBanner v-if="!inAccountFlow && !permissionPrompt.state.open" />
+      <NotificationBanner v-if="!inAccountFlow && !permissionPrompt.state.open" class="notification-banner" />
       <UpdateWatcher />
       <!-- the single reusable, dismissible permission prompt (friends/onboarding/settings call suggest()) -->
       <PermissionPrompt />
@@ -331,6 +307,35 @@ watch(activeTab, (next, previous) => {
 </template>
 
 <style scoped>
+.app-header {
+  --ui-radius: 8px;
+  min-height: 58px;
+  padding-block: 5px;
+  border-radius: 0;
+  background: linear-gradient(var(--angle,105deg),color-mix(in srgb,var(--tp-accent) 8%,transparent),transparent 42%),var(--tp-panel);
+  border-bottom: 1px solid var(--tp-border);
+}
+.app-header:dir(rtl) {--angle:255deg}
+.app-header::after {
+  content:"";position:absolute;inset:auto 0 -1px;height:1px;
+  background:linear-gradient(90deg,transparent,var(--tp-accent),transparent);
+  opacity:.45;pointer-events:none;
+}
+.connection {
+  display:inline-flex;align-items:center;gap:8px;white-space:nowrap;
+  font-size:.8rem;font-weight:600;color:var(--ui-text-muted);padding-inline:6px;
+}
+.connection::before {
+  content:"";width:7px;height:7px;border-radius:50%;background:var(--signal,currentColor);
+  box-shadow:0 0 0 4px color-mix(in srgb,var(--signal,currentColor) 13%,transparent);
+}
+.online {--signal:var(--ui-success)}
+.connecting {--signal:var(--ui-warning)}
+@media (max-width:380px) {
+  .app-header {padding-inline:8px;gap:2px}
+  .connection {font-size:.72rem}
+}
+
 .panel-toggle {
   width: 36px; height: 36px; align-items: center; justify-content: center;
   cursor: pointer; border-radius: 12px; font-size: 20px;
@@ -339,6 +344,7 @@ watch(activeTab, (next, previous) => {
 .panel-toggle[aria-expanded=true] { color: var(--tp-accent); background: color-mix(in srgb,var(--tp-accent) 9%,transparent); }
 .panel-toggle:hover { background: color-mix(in srgb,var(--tp-accent) 16%,transparent); }
 
+.chat-launch:has(~ .notification-banner) { display:none; }
 .tp-page { transition: translate 300ms var(--tp-spring); }
 .tp-page.dragging { translate: var(--drag) 0; transition: none; }
 .liquid-menu > a { transition: transform .42s var(--tp-spring), border-radius .32s ease, background-color .25s ease; }

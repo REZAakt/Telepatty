@@ -14,5 +14,14 @@ useHead({ link: [{ rel: 'stylesheet', href: base + 'landing.css' }] })
 </script>
 
 <template>
-  <div v-html="page.html" />
+  <div class="landing-shell">
+    <LaunchBanner :lang="lang" landing />
+    <div class="landing-content" v-html="page.html" />
+  </div>
 </template>
+
+<style scoped>
+.landing-shell {display:flex;flex-direction:column;height:100dvh;background:#050b0c}
+.landing-content {flex:1;min-height:0}
+.landing-content :deep(.tp-home) {height:100%}
+</style>
